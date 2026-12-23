@@ -213,8 +213,8 @@ Enter 只保存一次，不会重新进入截图流程或覆盖缓存 PNG。自�
 - **画框场景 UIA 不可靠，默认走 OCR**（第十二批最重要教训）：UIA 的"框内即所得"在很多软件里不成立——UIA 树结构和视觉框不一致，祖先容器远大于画框，扫到框外内容。用户报"UIA 把软件其他部分放到剪贴板"。**结论**：画框默认必须走 OCR（框内即所得），UIA 改为可选开关。历史过程见 `docs/BACKLOG-roadmap.md` 的 R24 记录。
 - **OCR 多余文字优先怀疑模型**：DeepSeek-OCR 在桌面截图上**严重幻觉**；Qwen3.5-4B 曾解决输出污染，但后来又暴露 SiliconFlow 视觉通道稳定性问题。`OpenAiCompatibleVisionOcrClient.CleanOcrText` 移除 `<think>` 块；`--probe-ocr-raw <x y w h>` 探针打印原始 SSE body。诊断时先看原始 body，再用真实请求对比候选模型，不只依赖模型列表或二手搜索。
 
-### REQ-036（已派发，未实现）
+### REQ-036（`main` 未实现，原型在本地未推送分支）
 
-下一步是在不删除本节 OCR 链路的前提下，增加“选区截图 → 直接翻译/解释/总结”的多模态动作。同一 Provider/Model/Secret 可按输入类型复用，但普通划词仍发纯文本；截图直达失败时保留“OCR → 文本动作”回退。详见 `10-multimodal-actions.md` 与本机 reqbase TASK-053–055。
+下一步是在不删除本节 OCR 链路的前提下，增加“选区截图 → 直接翻译/解释/总结”的多模态动作。同一 Provider/Model/Secret 可按输入类型复用，但普通划词仍发纯文本；截图直达失败时保留“OCR → 文本动作”回退。详见 `10-multimodal-actions.md` 与本地分支 `feat/REQ-036-screenshot-direct-translate`（reqbase 已暂时停用，旧任务编号 TASK-053–055 仅作历史参考）。
 - **Qwen3.x 必须关思考**（第十二批踩坑）：混合推理模型开思考 9-14s，关思考 <1s。但纯 OCR 模型不认 `enable_thinking` 会报 HTTP 400。做成 per-model 可配开关（`VisionCaptureSettings.DisableThinking`）。
 - **截图捕获延迟加大**（第十一批调整）：`WaitForCompositorSettleAsync` 从 2 帧 + 80ms 加到 **3 帧 + 150ms**，覆盖慢驱动 / 后台 tab throttling / BitBlt round-trip。遮罩没消失干净 → OCR 拿到脏屏 → 乱码。

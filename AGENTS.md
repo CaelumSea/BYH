@@ -26,7 +26,9 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Relea
 
 `src/`：`App`（组合根）/ `Core`（领域、i18n）/ `Infrastructure`（配置、日志）/ `Platform.Abstractions` / `Platform.Windows`（Win32）/ `Providers`（OpenAI 兼容）/ `UI`（Avalonia、Ivory Jade 主题）。
 `tests/`：`Core.Tests` / `Providers.Tests` / `Windows.IntegrationTests`。
-`docs/architecture/`：模块级架构文档（改某模块前先看对应的，索引在 `00-architecture-overview.md`）。`docs/BACKLOG-roadmap.md`：R1–R54 历史路线图与批次日志（不是现役计划表）。`docs/AUDIT-findings.md`：P0–P3 审查清单与修复进度。`requirements/`、`tasks/`、`index.yaml` 是本机 reqbase 状态（已 gitignore，不入库，新克隆看不到）。
+`docs/architecture/`：模块级架构文档（改某模块前先看对应的，索引在 `00-architecture-overview.md`）。`docs/BACKLOG-roadmap.md`：R1–R54 历史路线图与批次日志（不是现役计划表）。`docs/AUDIT-findings.md`：P0–P3 审查清单与修复进度。
+
+> **reqbase 已暂时停用（2026-12-23 起，用户决定）**：本机 `project.md` 中的流程条款、`index.yaml`、`requirements/`、`tasks/`、`enabled-modules.yaml`（均 gitignore、不入库）**只作历史参考，冻结不再更新**。禁止运行 reqbase 状态机/CLI、禁止按其中的 `phase` / `TASK` / `REQ` 状态判断功能是否实现、禁止受其「没有 `in_progress` TASK 不许实现」门禁约束。现役事实与需求进度一律以 `src/` 代码、git 分支/提交和本文 + `docs/` 为准。
 
 ## 不看到就会犯错的铁律
 
@@ -50,15 +52,15 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Relea
 
 - **版本与发布态**：最新公开 GitHub tag / Release 是 **`v0.2.0`**（2026-08-08，commit `b0d8a17`，只附裸 `BYH.exe`，早于 LHM 随包）；现役日常使用的是本地 `main` 发布到 `artifacts/publish/win-x64-nativeuia` 的 NativeAOT 构建（csproj `<Version>` 暂仍为 `0.1.0`）。内测分发走 `dist/` 下重打的 zip（含 `tools\LibreHardwareMonitor` 完整目录），最新包哈希记在 `CHANGELOG.md`。
 - **设置页真实结构（8 个导航页，`SettingsPage` 枚举）**：`Dashboard`（仪表盘）/ `General`（常规：语言、显示名、三组快捷键与鼠标和弦、Ocean Eyes 触发与截图保存/自动保存/剪贴板/UIA 框选辅助）/ `Functions`（动作：**LLM Provider CRUD + 密钥 + 模型拉取** + 提示词模板；`Translation` 独立导航页已不存在，`SelectProviderForEditing` 切到 `Functions`）/ `Vision`（视觉：OCR Provider/模型选择、Prompt、策略、思考开关、UIA 预填）/ `Tts`（朗读/Speak）/ `PowerMonitor`（功耗）/ `Launcher`（启动器）/ `ClipboardHistory`（剪贴板）。默认尺寸 `1320×840`（最小 `1240×720`）。
-- **窗口与焦点**：`QuickToolsWindow` 已于 R40 退役删除——`Ctrl+Alt+Q`（及可选左右键 chord）直接进入全屏 `RegionSelectOverlay`，确认后截图送进 `ToolbarWindow`（NOACTIVATE），OCR 文本异步喂入。`ResultWindow` 是 `Topmost=true` + `Activate()`（焦点放 `CopySourceButton` 而非源文本框），`Deactivated` 在 400ms grace 之后且非 `IsBusy` 时自动隐藏。剪贴板与启动器窗口 `Deactivated` 立即 `Hide()`（剪贴板失焦还会退出多选并释放行模型/位图缓存）。
+- **窗口与焦点**：`QuickToolsWindow` 已于 R40 退役删除——`Ctrl+Alt+Q`（及可选左右键 chord）直接进入全屏 `RegionSelectOverlay`，确认后截图送进 `ToolbarWindow`（NOACTIVATE，**懒 OCR**：先显示「未识别」签名模式，按 `F`/`Z`/`J`/`R`/`C`/`S` 动作键才跑一次 OCR 再执行对应动作）。`ResultWindow` 是 `Topmost=true` + `Activate()`（焦点放 `CopySourceButton` 而非源文本框），`Deactivated` 在 400ms grace 之后且非 `IsBusy` 时自动隐藏。剪贴板与启动器窗口 `Deactivated` 立即 `Hide()`（剪贴板失焦还会退出多选并释放行模型/位图缓存）。
 - **剪贴板机制要点**：图片上限 `maxImageEntries` 支持 `0 = 不限`（默认 50，置顶豁免；图片**永不归档**，超上限或手动删除即连 `.png/.dib` 删除并写日志；文本仅在被系统 LRU 淘汰时归档，手动 Delete/清除更老不归档；**归档文本只在输入搜索词时出现**，空搜索列表只显示未归档条目）。图片复制统一 `GalleryImageClipboard.CopyPng` → `SetImageDibAndPng`（CF_DIB+CF_PNG，PNG 解码用 SkiaSharp）。多选：`Ctrl+单击` 或长按进入，右键批量菜单（加标签/移除标签/移动到分组/删除），工具条与多选下 `Ctrl+T/M/R` 同样走批量；自定义分组支持图片，内置分类 `SetGroupOverride` 仅文字；批量实现集中在 `Core/Clipboard/ClipboardEntryBatch.cs` + `ClipboardTagStore.AssignMany/UnassignMany`，一批一锁一次落盘。多选 `Esc` 严格分层（先关确认框/输入框等 `Popup` → 退多选 → 收展开行 → 隐藏窗口）；菜单/弹窗统一走 `CreateContextMenu()`/`OpenPopup()`，关闭后焦点回落到 0×0 锚点 `KeyFocusSink`（防止焦点卡在已脱离视觉树的菜单里导致 Esc/快捷键失灵）。相册交互（单击选中/双击大图/`Delete` 再按一次确认批量删）见 README。
 - **功耗监控**：HTTP 轮询本地 LHM Web Server（`http://localhost:8085/data.json`，默认关闭），托盘两行 tooltip、设置页手机卡后 4 页实时功率温度、5°C 回滞 mp3 告警；启动 LHM 走 `StartLhm`（设置页与托盘菜单共用，随包完整目录见铁律 9），详见 `docs/architecture/11-power-monitoring.md`。
 
-**未完成 / 分支中的需求（不要把 reqbase 状态或分支状态误写成「未写代码」）**：
+**未完成 / 分支中的需求（以代码和分支为准，不要看 reqbase 状态）**：
 
-- **`REQ-036` 统一多模态与截图直译**：计划文档已合入 `main`（`6f935b8`），**`main` 代码尚未实现**。实现原型在**本地未推送分支 `feat/REQ-036-screenshot-direct-translate`**（分叉自 `6f935b8`，含 3 个 main 无等价补丁的独有提交：`97d4347` 截图直译、`0f5b755` 切 provider 刷新模型列表、`641b438` 图像请求改非流式绕 mmx/M3 500；落后当前 main 60+ 提交）。用户决定：先不推不删，以后做时先把分支同步到最新 `main` 再继续。本地 reqbase 里 `REQ-036` / `TASK-053–055` 仍标 `dispatched`/`pending`（分支代码未走状态机回写）。权威计划与分支状态见 [`docs/architecture/10-multimodal-actions.md`](docs/architecture/10-multimodal-actions.md)。
-- **`REQ-027` 皮肤运行时切换**：TASK-030–032 仍 `pending`（`UI/Themes/` 只有 `IvoryJade.axaml`，无多皮肤目录或 `appearance.json`），不要误标完成。`docs/architecture/04-theme-system.md` 只是设计提案，现役配色看 `08-theme-system.md`。
-- **reqbase 状态漂移**：`index.yaml` / `requirements/*.yaml` / `tasks/*.yaml` 是 reqbase 状态机领地（最后批量更新在 2026-08-07），不少后来直接在 `main` 上完成的工作没回写——例如 `REQ-039`（微信 `Weixin`/`WeChatAppEx` 走 `CtrlCOnly`）代码已在 `WindowsDefaultCapturePolicies.cs` 生效，reqbase 仍标 `dispatched`/`in_progress`。看「代码有没有」以 `src/` 为准，改 YAML 状态须走 reqbase 流程而不是手改文件。
+- **`REQ-036` 统一多模态与截图直译**：计划文档已合入 `main`（`6f935b8`），**`main` 代码尚未实现**。实现原型在**本地未推送分支 `feat/REQ-036-screenshot-direct-translate`**（分叉自 `6f935b8`，含 3 个 main 无等价补丁的独有提交：`97d4347` 截图直译、`0f5b755` 切 provider 刷新模型列表、`641b438` 图像请求改非流式绕 mmx/M3 500；落后当前 main 60+ 提交）。用户决定：先不推不删，以后做时先把分支同步到最新 `main` 再继续。权威计划与分支状态见 [`docs/architecture/10-multimodal-actions.md`](docs/architecture/10-multimodal-actions.md)。
+- **`REQ-027` 皮肤运行时切换**：代码未实现（`UI/Themes/` 只有 `IvoryJade.axaml`，无多皮肤目录或 `appearance.json`）。`docs/architecture/04-theme-system.md` 只是设计提案，现役配色看 `08-theme-system.md`。
+- **历史 `REQ-###` 编号的含义**：只作批次/分支命名溯源（例如 `REQ-039` 微信 `Weixin`/`WeChatAppEx` 的 `CtrlCOnly` 早已在 `WindowsDefaultCapturePolicies.cs` 生效，但 reqbase 旧记录仍写未完成）。遇到 `REQ` / `TASK` 编号时去 `src/`、`CHANGELOG.md` 和分支里核实，不要查 reqbase YAML。
 
 DEFER 队列（详见 CHANGELOG）：
 

@@ -2,9 +2,9 @@
 
 Status: **design proposal — runtime skin switching NOT implemented.** Only the
 single built-in theme Ivory Jade is live (`08-theme-system.md` is the source of
-truth for current tokens). `REQ-027` runtime switching tasks (`TASK-030–032`:
-multi-theme catalog, `appearance.json` persistence, skin picker/editor) are
-still `pending`; there is no theme catalog or `appearance.json` in code today.
+truth for current tokens). `REQ-027` runtime switching (multi-theme catalog,
+`appearance.json` persistence, skin picker/editor) is **not implemented in
+code**: `UI/Themes/` only has `IvoryJade.axaml`, and there is no `appearance.json`.
 The token contract and A/B/C/D sequence below are reference only.
 Product term: Skin
 Engineering term: Theme

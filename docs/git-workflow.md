@@ -31,8 +31,8 @@ main                          ← 唯一长期分支，始终可发布
 ```
 
 **规则**：
-- 分支名 = `task/<REQ-###>-<kebab-slug>`，slug 用英文小写连字符，便于跨工具
-- 一个分支只对应一个 REQ/TASK（reqbase 的 dispatch 阶段已天然分配，不会两个 agent 抢同一 TASK）
+- 分支名 = `task/<slug>` 或 `feat/<slug>`（也可带历史编号如 `feat/REQ-036-...` 便于溯源），slug 用英文小写连字符
+- 一个分支只对应一件明确的事；**reqbase 已于 2026-12-23 暂时停用**，不再由 reqbase dispatch 分配任务，并行开分支前自行确认不会改同一批文件
 - 不开 `develop` / `release/*` 等中间分支 —— 单人项目，直接在 `main` 上集合并整理
 
 ---
@@ -129,7 +129,7 @@ git branch -d task/REQ-010-qr-recognize
 
 - **编译产物不进 git**（见 `.gitignore` 排除 `artifacts/publish/`）
 - **原因**：二进制在 git 里压不动（每次提交 ~47 MB delta），单人项目让仓库膨胀到 GB 级；本地 `dotnet publish` 秒级生成，没必要进版本控制
-- **本地开发**：每个 worktree 自己 `dotnet publish`，产物在 `bin/.../publish/BYH.exe`，直接运行
+- **本地开发**：每个 worktree 自己 `dotnet publish -o artifacts/publish/win-x64-nativeuia`，运行该目录下的 `BYH.exe`
 - **对外分发**：用 **GitHub Releases**（见第 10 节），用户从 Releases 页下载现成 exe，不必自己编译
 
 ---
