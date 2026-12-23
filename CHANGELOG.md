@@ -57,7 +57,7 @@
 
 ### 发布
 
-- **正式 Release 包 `BYH-0.3.0-win-x64.zip`**（`__ZIP_SIZE__` 字节，SHA-256 `__ZIP_SHA256__`，47 条目，标准 Optimal Deflate，CRC 校验通过）：包含 `BYH.exe`（`FileVersion` `0.3.0.0`，SHA-256 `__EXE_SHA256__`）+ `av_libglesv2.dll` / `libHarfBuzzSharp.dll` / `libSkiaSharp.dll` + `tools\LibreHardwareMonitor` 完整目录（41 文件，含 `LibreHardwareMonitor.exe.config`）+ `providers.example.json` + `快速上手.md`。分发于 GitHub Release `v0.3.0`（Latest）与本地 `dist/BYH-0.3.0-win-x64.zip`（同一份字节，替代旧 `BYH-v0.1.0-post-20261030-内测.zip` 命名）；旧 `v0.2.0` Release 页顶部附裸 exe 警示并指向本版完整包。
+- **正式 Release 包 `BYH-0.3.0-win-x64.zip`**（30,420,956 字节，SHA-256 `B371B93775E1F8F9AF61626B190A8FC11B9C8DC0216FD61BDACFE0725D162251`，47 条目，标准 Optimal Deflate，CRC 与逐字节比对通过）：包含 `BYH.exe`（`FileVersion` `0.3.0.0`、`ProductVersion` `0.3.0+736bd992c5…`，SHA-256 `11563BC0F90922A5255362003948C15D86B0ECC6F9C7C23D6483B24657028F5B`）+ `av_libglesv2.dll` / `libHarfBuzzSharp.dll` / `libSkiaSharp.dll` + `tools\LibreHardwareMonitor` 完整目录（41 文件，含 `LibreHardwareMonitor.exe.config`）+ `providers.example.json` + `快速上手.md`。zip 由 tag `v0.3.0` 指向的发布提交 `736bd99` 编译（`ProductVersion` 内嵌该 commit 前缀）；本条 SHA-256 回填提交在其之上，不改变 zip 内容。分发于 GitHub Release `v0.3.0`（Latest）与本地 `dist/BYH-0.3.0-win-x64.zip`（同一份字节，替代旧 `BYH-v0.1.0-post-20261030-内测.zip` 命名）；旧 `v0.2.0` Release 页顶部附裸 exe 警示并指向本版完整包。
 
 ### 验证
 
