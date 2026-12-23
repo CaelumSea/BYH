@@ -417,6 +417,12 @@ public partial class App : Application
             clipboardHistoryWindow.PinToggled += OnClipboardHistoryPinToggled;
             clipboardHistoryWindow.DeleteRequested += OnClipboardHistoryDeleteRequested;
             clipboardHistoryWindow.BatchDeleteRequested += OnClipboardHistoryBatchDeleteRequested;
+            clipboardHistoryWindow.BatchEntryTagAdded += OnClipboardHistoryBatchEntryTagAdded;
+            clipboardHistoryWindow.BatchEntryTagRemoved += OnClipboardHistoryBatchEntryTagRemoved;
+            clipboardHistoryWindow.BatchGroupOverrideRequested += OnClipboardHistoryBatchGroupOverride;
+            clipboardHistoryWindow.BatchTagAssigned += OnClipboardHistoryBatchTagAssigned;
+            clipboardHistoryWindow.BatchTagUnassigned += OnClipboardHistoryBatchUnassignTag;
+            clipboardHistoryWindow.BatchCreateTagAssignRequested += OnClipboardHistoryBatchCreateTagAssign;
             // R54 v2: per-entry annotation tags (independent of custom-tag tabs).
             clipboardHistoryWindow.EntryTagAdded += OnClipboardHistoryEntryTagAdded;
             clipboardHistoryWindow.EntryTagRemoved += OnClipboardHistoryEntryTagRemoved;
@@ -1366,7 +1372,7 @@ public partial class App : Application
         _clipboardHistoryWindow?.Show();
     }
 
-    private void RefreshClipboardHistoryWindow()
+    private void RefreshClipboardHistoryWindow(bool preserveMultiSelect = false)
     {
         if (_clipboardHistoryService is null || _clipboardHistoryWindow is null || _paths is null)
         {
@@ -1389,7 +1395,8 @@ public partial class App : Application
             snapshot,
             archive,
             maskSensitive,
-            deferSearchRefreshUntilTags: true);
+            deferSearchRefreshUntilTags: true,
+            preserveMultiSelect: preserveMultiSelect);
         PushClipboardHistoryTags();
     }
 
@@ -1577,6 +1584,45 @@ public partial class App : Application
     {
         _clipboardHistoryService?.DeleteMany(ids);
         RefreshClipboardHistoryWindow();
+    }
+
+    // Multi-select batch tag / group actions: each service call is ONE locked
+    // mutation + ONE file write for the whole selection, and the window refresh
+    // keeps multi-select mode alive so the user can keep tagging/adjusting.
+    private void OnClipboardHistoryBatchEntryTagAdded(IReadOnlyList<Guid> ids, string tag)
+    {
+        _clipboardHistoryService?.AddEntryTagMany(ids, tag);
+        RefreshClipboardHistoryWindow(preserveMultiSelect: true);
+    }
+
+    private void OnClipboardHistoryBatchEntryTagRemoved(IReadOnlyList<Guid> ids, string tag)
+    {
+        _clipboardHistoryService?.RemoveEntryTagMany(ids, tag);
+        RefreshClipboardHistoryWindow(preserveMultiSelect: true);
+    }
+
+    private void OnClipboardHistoryBatchGroupOverride(IReadOnlyList<Guid> ids, ClipboardGroup? group)
+    {
+        _clipboardHistoryService?.SetGroupOverrideMany(ids, group);
+        RefreshClipboardHistoryWindow(preserveMultiSelect: true);
+    }
+
+    private void OnClipboardHistoryBatchTagAssigned(IReadOnlyList<Guid> ids, string tagName)
+    {
+        _clipboardHistoryService?.AssignManyToTag(ids, tagName);
+        PushClipboardHistoryTags();
+    }
+
+    private void OnClipboardHistoryBatchUnassignTag(IReadOnlyList<Guid> ids, string tagName)
+    {
+        _clipboardHistoryService?.UnassignManyFromTag(ids, tagName);
+        PushClipboardHistoryTags();
+    }
+
+    private void OnClipboardHistoryBatchCreateTagAssign(IReadOnlyList<Guid> ids, string tagName)
+    {
+        _clipboardHistoryService?.CreateCustomTagAndAssignMany(ids, tagName);
+        PushClipboardHistoryTags();
     }
 
     // R54 v2: per-entry annotation tags. Add/Remove delegate to the service

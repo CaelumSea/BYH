@@ -463,6 +463,56 @@ public sealed class ClipboardHistoryService : IDisposable
         }
     }
 
+    /// <summary>Batch add of an annotation tag from multi-select. One lock +
+    /// one history-file write for the whole selection. Text and image entries
+    /// both participate. Returns the number of entries that gained the tag.</summary>
+    public int AddEntryTagMany(IReadOnlyCollection<Guid> ids, string tag)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        int changed;
+        lock (_gate)
+        {
+            changed = ClipboardEntryBatch.AddEntryTags(_entries, ids, tag, MaxEntryTagsPerEntry);
+            if (changed > 0) TryPersist();
+        }
+        _logger.Info("ClipboardHistory",
+            $"AddEntryTagMany: '{tag?.Trim()}' added to {changed}/{ids.Count} selected entries — user action.");
+        return changed;
+    }
+
+    /// <summary>Batch remove of an annotation tag from multi-select. One lock +
+    /// one history-file write. Returns the number of entries it was removed from.</summary>
+    public int RemoveEntryTagMany(IReadOnlyCollection<Guid> ids, string tag)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        int changed;
+        lock (_gate)
+        {
+            changed = ClipboardEntryBatch.RemoveEntryTags(_entries, ids, tag);
+            if (changed > 0) TryPersist();
+        }
+        _logger.Info("ClipboardHistory",
+            $"RemoveEntryTagMany: '{tag?.Trim()}' removed from {changed}/{ids.Count} selected entries — user action.");
+        return changed;
+    }
+
+    /// <summary>Batch group-override from multi-select (null = revert to auto).
+    /// Text entries only (images are skipped by ClipboardEntryBatch, matching the
+    /// single-entry rule). One lock + one history-file write.</summary>
+    public int SetGroupOverrideMany(IReadOnlyCollection<Guid> ids, ClipboardGroup? group)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        int changed;
+        lock (_gate)
+        {
+            changed = ClipboardEntryBatch.SetGroupOverride(_entries, ids, group);
+            if (changed > 0) TryPersist();
+        }
+        _logger.Info("ClipboardHistory",
+            $"SetGroupOverrideMany: group={(group?.ToString() ?? "auto")} applied to {changed}/{ids.Count} selected entries — user action.");
+        return changed;
+    }
+
     /// <summary>R54 v2: cap on annotation tags per entry — guards against a
     /// runaway script or accidental bulk-paste bloating a single entry's badge
     /// row. 12 is comfortable headroom over typical 2-3 tag use.</summary>
@@ -874,6 +924,69 @@ public sealed class ClipboardHistoryService : IDisposable
             TryPersistTags();
             return _tags;
         }
+    }
+
+    /// <summary>Batch-assigns <paramref name="tagName"/> (custom tab or favorite)
+    /// to all selected entries with one write to clipboard-history-tags.json.</summary>
+    public int AssignManyToTag(IReadOnlyCollection<Guid> ids, string tagName)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        int changed;
+        lock (_gate)
+        {
+            (ClipboardTagData next, int n) = ClipboardTagStore.AssignMany(_tags, ids, tagName);
+            _tags = next;
+            changed = n;
+            if (changed > 0) TryPersistTags();
+        }
+        _logger.Info("ClipboardHistory",
+            $"AssignManyToTag: '{tagName}' assigned on {changed}/{ids.Count} selected entries — user action.");
+        return changed;
+    }
+
+    /// <summary>Batch-unassigns <paramref name="tagName"/> from all selected
+    /// entries with one write to clipboard-history-tags.json.</summary>
+    public int UnassignManyFromTag(IReadOnlyCollection<Guid> ids, string tagName)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        int changed;
+        lock (_gate)
+        {
+            (ClipboardTagData next, int n) = ClipboardTagStore.UnassignMany(_tags, ids, tagName);
+            _tags = next;
+            changed = n;
+            if (changed > 0) TryPersistTags();
+        }
+        _logger.Info("ClipboardHistory",
+            $"UnassignManyFromTag: '{tagName}' removed from {changed}/{ids.Count} selected entries — user action.");
+        return changed;
+    }
+
+    /// <summary>Creates a custom tag tab and assigns it to all selected entries
+    /// in a single locked transaction + one tags-file write (multi-select
+    /// "new group &amp; move in…"). If the name somehow already exists, the
+    /// existing tab is simply assigned.</summary>
+    public int CreateCustomTagAndAssignMany(IReadOnlyCollection<Guid> ids, string tagName)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        string trimmed = tagName?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0) return 0;
+
+        int changed;
+        bool tagListChanged;
+        lock (_gate)
+        {
+            bool hadTag = _tags.CustomTags.Contains(trimmed, StringComparer.Ordinal);
+            _tags = ClipboardTagStore.AddCustomTag(_tags, trimmed);
+            (ClipboardTagData next, int n) = ClipboardTagStore.AssignMany(_tags, ids, trimmed);
+            _tags = next;
+            changed = n;
+            tagListChanged = !hadTag && _tags.CustomTags.Contains(trimmed, StringComparer.Ordinal);
+            if (changed > 0 || tagListChanged) TryPersistTags();
+        }
+        _logger.Info("ClipboardHistory",
+            $"CreateCustomTagAndAssignMany: '{trimmed}' assigned to {changed} selected entries — user action.");
+        return changed;
     }
 
     /// <summary>Toggles the favorite tag on the entry. Convenience over

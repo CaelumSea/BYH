@@ -378,9 +378,24 @@ public partial class ClipboardHistoryWindow : Window
         IReadOnlyList<ClipboardEntry> entries,
         IReadOnlyList<ClipboardEntry> archive,
         bool maskSensitive,
-        bool deferSearchRefreshUntilTags = false)
+        bool deferSearchRefreshUntilTags = false,
+        bool preserveMultiSelect = false)
     {
-        ExitMultiSelectMode();
+        HashSet<Guid>? survivingSelection = null;
+        if (preserveMultiSelect && _isMultiSelectMode)
+        {
+            var liveIds = new HashSet<Guid>(entries.Select(e => e.Id));
+            survivingSelection = new HashSet<Guid>(_multiSelectedIds.Where(liveIds.Contains));
+        }
+        if (survivingSelection is null || survivingSelection.Count == 0)
+        {
+            ExitMultiSelectMode();
+        }
+        else
+        {
+            _multiSelectedIds.Clear();
+            foreach (Guid id in survivingSelection) _multiSelectedIds.Add(id);
+        }
         _maskSensitive = maskSensitive;
         // Dispose the decoded bitmaps (Thumbnail/FullBitmap) of the rows we are
         // about to drop, otherwise the native WIC pixel buffers behind them only
@@ -417,6 +432,15 @@ public partial class ClipboardHistoryWindow : Window
             {
                 if (!string.IsNullOrWhiteSpace(t)) known.Add(t);
             }
+        }
+        if (_isMultiSelectMode)
+        {
+            foreach (ClipboardHistoryEntryRow row in _allRows)
+            {
+                row.IsMultiSelectMode = !row.IsArchived;
+                row.IsMultiSelected = _multiSelectedIds.Contains(row.Id);
+            }
+            UpdateMultiSelectToolbar();
         }
         _knownEntryTags = known;
         RebuildNav();
@@ -616,6 +640,28 @@ public partial class ClipboardHistoryWindow : Window
     /// <summary>Delete several live entries selected through long-press mode.
     /// The App/service performs one persisted batch mutation and refresh.</summary>
     public event Action<IReadOnlyList<Guid>>? BatchDeleteRequested;
+
+    /// <summary>Batch add an annotation tag to the selected entries (text and
+    /// image). Args = ids, tag. App refreshes keeping multi-select.</summary>
+    public event Action<IReadOnlyList<Guid>, string>? BatchEntryTagAdded;
+
+    /// <summary>Batch remove an annotation tag from the selected entries.
+    /// Args = ids, tag.</summary>
+    public event Action<IReadOnlyList<Guid>, string>? BatchEntryTagRemoved;
+
+    /// <summary>Batch group-override (null = auto) on the selected text entries
+    /// (images are skipped by the service). Args = ids, group.</summary>
+    public event Action<IReadOnlyList<Guid>, ClipboardGroup?>? BatchGroupOverrideRequested;
+
+    /// <summary>Assign an existing custom tag tab to the selected entries.</summary>
+    public event Action<IReadOnlyList<Guid>, string>? BatchTagAssigned;
+
+    /// <summary>Unassign a custom tag tab from the selected entries.</summary>
+    public event Action<IReadOnlyList<Guid>, string>? BatchTagUnassigned;
+
+    /// <summary>Create a new custom tag tab and assign it to the selected
+    /// entries in one batch operation. Args = ids, tag name.</summary>
+    public event Action<IReadOnlyList<Guid>, string>? BatchCreateTagAssignRequested;
 
     /// <summary>R54 v2: add a free-form annotation tag to an entry. Args =
     /// (entry id, tag text). App calls the service then re-pushes the snapshot
@@ -1647,13 +1693,19 @@ public partial class ClipboardHistoryWindow : Window
     private TagInputMode _tagNameMode;
     private string? _tagNameRenameOld;
     private Guid? _tagNameAssignOnCreate;
+    private IReadOnlyList<Guid>? _tagNameBatchAssignIds;
 
-    private void ShowTagInputPanel(TagInputMode mode, string? currentName = null, Guid? assignOnCreateEntryId = null)
+    private void ShowTagInputPanel(
+        TagInputMode mode,
+        string? currentName = null,
+        Guid? assignOnCreateEntryId = null,
+        IReadOnlyList<Guid>? batchAssignIds = null)
     {
         _tagNamePopup?.Close();
         _tagNameMode = mode;
         _tagNameRenameOld = currentName;
         _tagNameAssignOnCreate = mode == TagInputMode.Create ? assignOnCreateEntryId : null;
+        _tagNameBatchAssignIds = mode == TagInputMode.Create ? batchAssignIds : null;
 
         var title = new TextBlock
         {
@@ -1732,6 +1784,17 @@ public partial class ClipboardHistoryWindow : Window
             {
                 RenameCustomTagRequested?.Invoke(currentName, raw);
                 // Apply a freshly picked icon to the renamed tag too.
+                if (!string.IsNullOrEmpty(pendingIcon))
+                {
+                    SetTagIconRequested?.Invoke(raw, pendingIcon);
+                }
+            }
+            else if (_tagNameBatchAssignIds is { Count: > 0 } batchIds)
+            {
+                // Batch path creates the tab + assigns all selected entries in a
+                // single service transaction (skips CreateCustomTagRequested so
+                // the tags store isn't written twice).
+                BatchCreateTagAssignRequested?.Invoke(batchIds, raw);
                 if (!string.IsNullOrEmpty(pendingIcon))
                 {
                     SetTagIconRequested?.Invoke(raw, pendingIcon);
@@ -2378,6 +2441,14 @@ public partial class ClipboardHistoryWindow : Window
         _selectedIndex = keepIndex >= 0 ? keepIndex
                        : (_filteredRows.Count > 0 ? 0 : -1);
         SyncRowSelection();
+        if (_isMultiSelectMode)
+        {
+            // Drop ids that filtered out of the current view so the user never
+            // acts on hidden rows they cannot see.
+            var poolIds = new HashSet<Guid>(_filteredPool.Select(r => r.Id));
+            _multiSelectedIds.RemoveWhere(id => !poolIds.Contains(id));
+            UpdateMultiSelectToolbar();
+        }
         UpdateCategoryHeader();
         UpdateLoadMoreFooter();
 
@@ -2566,6 +2637,11 @@ public partial class ClipboardHistoryWindow : Window
             // (not a submenu) so it opens straight to the text box.
             case Key.T when e.KeyModifiers == KeyModifiers.Control:
                 e.Handled = true;
+                if (_isMultiSelectMode)
+                {
+                    ShowBatchEntryTagInputPopup();
+                    return;
+                }
                 if (CurrentSelectedRow is { } addTagRow)
                 {
                     ShowEntryTagInputPopup(addTagRow);
@@ -2579,6 +2655,11 @@ public partial class ClipboardHistoryWindow : Window
             // Text rows only (images can't be tagged, per BuildMoveToMenu).
             case Key.M when e.KeyModifiers == KeyModifiers.Control:
                 e.Handled = true;
+                if (_isMultiSelectMode)
+                {
+                    ShowBatchMoveToFlyout();
+                    return;
+                }
                 if (CurrentSelectedRow is { } moveRow && !moveRow.IsImage &&
                     FindRowContainer(moveRow) is { } moveContainer)
                 {
@@ -2594,6 +2675,11 @@ public partial class ClipboardHistoryWindow : Window
             // there's nothing to remove).
             case Key.R when e.KeyModifiers == KeyModifiers.Control:
                 e.Handled = true;
+                if (_isMultiSelectMode)
+                {
+                    ShowBatchRemoveTagFlyout();
+                    return;
+                }
                 if (CurrentSelectedRow is { } rmRow && rmRow.EntryTags.Count > 0 &&
                     FindRowContainer(rmRow) is { } rmContainer)
                 {
@@ -2721,11 +2807,25 @@ public partial class ClipboardHistoryWindow : Window
 
         if (_isMultiSelectMode)
         {
-            // Batch mode intentionally suppresses per-row context menus and the
-            // normal expand/paste interaction. Left release toggles membership.
+            // Batch mode: left release toggles membership; right press opens the
+            // batch action menu (add/remove tag, move to group, delete).
+            // Right-clicking a row outside the current selection selects just
+            // that row first (Explorer convention); right-clicking an already
+            // selected row keeps the whole selection.
             if (isRight)
             {
                 e.Handled = true;
+                if (!row.IsArchived && !_multiSelectedIds.Contains(row.Id))
+                {
+                    _multiSelectedIds.Clear();
+                    _multiSelectedIds.Add(row.Id);
+                    foreach (ClipboardHistoryEntryRow r in _allRows)
+                    {
+                        r.IsMultiSelected = r.Id == row.Id;
+                    }
+                    UpdateMultiSelectToolbar();
+                }
+                BuildBatchContextMenu().Open(border);
             }
             return;
         }
@@ -2751,7 +2851,9 @@ public partial class ClipboardHistoryWindow : Window
             return;
         }
 
-        if (props.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed && !row.IsArchived)
+        if (props.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed &&
+            !row.IsArchived &&
+            !e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             BeginLongPressTracking(border, row, e);
         }
@@ -2803,6 +2905,18 @@ public partial class ClipboardHistoryWindow : Window
                 ToggleMultiSelection(row);
             }
             e.Handled = true;
+            return;
+        }
+
+        // Ctrl+Click outside multi-select enters batch mode with that row
+        // selected — a mouse-friendly alternative to the 500 ms long-press.
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            e.Handled = true;
+            if (!row.IsArchived)
+            {
+                EnterMultiSelectMode(row);
+            }
             return;
         }
 
@@ -3008,6 +3122,9 @@ public partial class ClipboardHistoryWindow : Window
         MultiDeleteButton.Content = string.Format(
             Strings.Clip_MultiDeleteButton,
             _multiSelectedIds.Count);
+        bool hasSelection = _multiSelectedIds.Count > 0;
+        MultiAddTagButton.IsEnabled = hasSelection;
+        MultiMoveToButton.IsEnabled = hasSelection;
         int selectableCount = _filteredPool.Count(row => !row.IsArchived);
         bool allSelected = selectableCount > 0 && _multiSelectedIds.Count == selectableCount;
         MultiSelectAllButton.Content = allSelected
@@ -3017,6 +3134,12 @@ public partial class ClipboardHistoryWindow : Window
 
     private void OnMultiSelectAllClick(object? sender, RoutedEventArgs e) =>
         ToggleAllForMultiSelection();
+
+    private void OnMultiAddTagClick(object? sender, RoutedEventArgs e) =>
+        ShowBatchEntryTagInputPopup();
+
+    private void OnMultiMoveToClick(object? sender, RoutedEventArgs e) =>
+        ShowBatchMoveToFlyout();
 
     private void OnMultiDeleteClick(object? sender, RoutedEventArgs e) =>
         ConfirmMultiDelete();
@@ -3241,13 +3364,28 @@ public partial class ClipboardHistoryWindow : Window
     /// non-empty + dedup), Escape / light-dismiss cancels. On commit, raises
     /// <see cref="EntryTagAdded"/>; App then re-pushes the snapshot so the badge
     /// appears. Independent of the custom-tag tab system's input panel.</summary>
-    private void ShowEntryTagInputPopup(ClipboardHistoryEntryRow row)
+    private void ShowEntryTagInputPopup(ClipboardHistoryEntryRow row) =>
+        ShowEntryTagInputCore(Strings.Clip_AddTag, tag => EntryTagAdded?.Invoke(row.Id, tag));
+
+    private void ShowBatchEntryTagInputPopup()
+    {
+        Guid[] ids = BatchSelectedIds();
+        if (ids.Length == 0)
+        {
+            return;
+        }
+        ShowEntryTagInputCore(
+            string.Format(Strings.Clip_MultiTagInputTitle, ids.Length),
+            tag => BatchEntryTagAdded?.Invoke(ids, tag));
+    }
+
+    private void ShowEntryTagInputCore(string titleText, Action<string> onCommit)
     {
         _entryTagPopup?.Close();
 
         var label = new TextBlock
         {
-            Text = Strings.Clip_AddTag,
+            Text = titleText,
             FontSize = GetFontSize("ByhFontSizeBody"),
             FontWeight = FontWeight.SemiBold,
             Margin = new Thickness(0, 0, 0, 6),
@@ -3272,7 +3410,7 @@ public partial class ClipboardHistoryWindow : Window
             string trimmed = (input.Text ?? string.Empty).Trim();
             if (trimmed.Length > 0)
             {
-                EntryTagAdded?.Invoke(row.Id, trimmed);
+                onCommit(trimmed);
             }
             _entryTagPopup?.Close();
         }
@@ -4009,5 +4147,201 @@ public partial class ClipboardHistoryWindow : Window
         var removeTagMenu = new MenuItem { Header = Strings.Clip_Row_RemoveTag };
         PopulateRemoveTagItems(row, item => removeTagMenu.Items.Add(item));
         return removeTagMenu;
+    }
+
+    // ── Multi-select batch actions ──
+
+    private Guid[] BatchSelectedIds() =>
+        _allRows.Where(r => !r.IsArchived && _multiSelectedIds.Contains(r.Id))
+            .Select(r => r.Id)
+            .ToArray();
+
+    private List<ClipboardHistoryEntryRow> BatchSelectedRows() =>
+        _allRows.Where(r => !r.IsArchived && _multiSelectedIds.Contains(r.Id)).ToList();
+
+    private ContextMenu BuildBatchContextMenu()
+    {
+        var menu = new ContextMenu();
+        Guid[] ids = BatchSelectedIds();
+        List<ClipboardHistoryEntryRow> rows = BatchSelectedRows();
+
+        menu.Items.Add(new MenuItem
+        {
+            Header = string.Format(Strings.Clip_MultiSelectCount, ids.Length),
+            IsEnabled = false,
+        });
+
+        var addTag = new MenuItem { Header = Strings.Clip_Row_AddTag, IsEnabled = ids.Length > 0 };
+        addTag.Click += (_, _) => ShowBatchEntryTagInputPopup();
+        menu.Items.Add(addTag);
+
+        var removeTag = BuildBatchRemoveTagMenu(rows);
+        if (removeTag is not null)
+        {
+            menu.Items.Add(removeTag);
+        }
+
+        if (ids.Length > 0)
+        {
+            var moveTo = new MenuItem { Header = Strings.Clip_Row_MoveTo };
+            PopulateBatchMoveToItems(ids, rows, item => moveTo.Items.Add(item));
+            menu.Items.Add(moveTo);
+        }
+
+        menu.Items.Add(new Separator());
+        var deleteItem = new MenuItem
+        {
+            Header = string.Format(Strings.Clip_MultiDeleteButton, ids.Length),
+            IsEnabled = ids.Length > 0,
+        };
+        deleteItem.Click += (_, _) => ConfirmMultiDelete();
+        menu.Items.Add(deleteItem);
+        return menu;
+    }
+
+    private void ShowBatchMoveToFlyout()
+    {
+        Guid[] ids = BatchSelectedIds();
+        if (ids.Length == 0)
+        {
+            return;
+        }
+        var flyout = new ContextMenu();
+        PopulateBatchMoveToItems(ids, BatchSelectedRows(), item => flyout.Items.Add(item));
+        flyout.Open(MultiMoveToButton);
+    }
+
+    private void ShowBatchRemoveTagFlyout()
+    {
+        var flyout = new ContextMenu();
+        PopulateBatchRemoveTagItems(BatchSelectedRows(), item => flyout.Items.Add(item));
+        if (flyout.Items.Count > 0)
+        {
+            flyout.Open(MultiAddTagButton);
+        }
+    }
+
+    private void PopulateBatchMoveToItems(
+        Guid[] ids,
+        List<ClipboardHistoryEntryRow> rows,
+        Action<Control> add)
+    {
+        // Section 1: built-in group override — text entries only (the service
+        // skips images; when none are selected the leaves are disabled).
+        List<ClipboardHistoryEntryRow> textRows = rows.Where(r => !r.IsImage).ToList();
+        void AddGroupTarget(string label, ClipboardGroup? target)
+        {
+            bool isCurrent = textRows.Count > 0 && textRows.All(r =>
+                target is null ? r.GroupOverride is null : r.GroupOverride == target);
+            var item = new MenuItem
+            {
+                Header = (isCurrent ? "✓ " : "  ") + label,
+                IsEnabled = textRows.Count > 0,
+            };
+            item.Click += (_, _) =>
+            {
+                if (textRows.Count == 0) return;
+                BatchGroupOverrideRequested?.Invoke(
+                    textRows.Select(r => r.Id).ToArray(), target);
+            };
+            add(item);
+        }
+        AddGroupTarget(Strings.Clip_Group_Auto, null);
+        AddGroupTarget(Strings.Clip_Group_LinkMenu, ClipboardGroup.Link);
+        AddGroupTarget(Strings.Clip_Group_CodeMenu, ClipboardGroup.Code);
+        AddGroupTarget(Strings.Clip_Group_CommandMenu, ClipboardGroup.Shell);
+        AddGroupTarget(Strings.Clip_Group_SensitiveMenu, ClipboardGroup.Sensitive);
+
+        add(new Separator());
+
+        // Section 2: custom tag tabs (#tag in the left nav). Unlike built-in
+        // group override, custom tabs accept both text and image entries (the
+        // custom-tab filter has never excluded images).
+        if (_customTags.Count == 0)
+        {
+            var createHint = new MenuItem
+            {
+                Header = Strings.Clip_BatchNoCustomTabsHint,
+                FontStyle = FontStyle.Italic,
+                IsEnabled = ids.Length > 0,
+            };
+            createHint.Click += (_, _) =>
+                ShowTagInputPanel(TagInputMode.Create, batchAssignIds: ids);
+            add(createHint);
+        }
+        else
+        {
+            foreach (string tagName in _customTags)
+            {
+                string tag = tagName;
+                bool allAssigned = ids.Length > 0 && rows.All(r => r.HasCustomTag(tag));
+                var item = new MenuItem
+                {
+                    Header = (allAssigned ? "✓ " : "  ") + "# " + tag,
+                    IsEnabled = ids.Length > 0,
+                };
+                item.Click += (_, _) =>
+                {
+                    if (allAssigned)
+                    {
+                        BatchTagUnassigned?.Invoke(ids, tag);
+                    }
+                    else
+                    {
+                        BatchTagAssigned?.Invoke(ids, tag);
+                    }
+                };
+                add(item);
+            }
+
+            add(new Separator());
+            var createNew = new MenuItem
+            {
+                Header = Strings.Clip_BatchNewGroupForSelection,
+                IsEnabled = ids.Length > 0,
+            };
+            createNew.Click += (_, _) =>
+                ShowTagInputPanel(TagInputMode.Create, batchAssignIds: ids);
+            add(createNew);
+        }
+    }
+
+    /// <summary>Builds a "Remove tag" submenu listing the union of annotation
+    /// tags on the selected rows (with "(k/n)" when only some carry it), or null
+    /// when none of the selected rows carry any annotation tags.</summary>
+    private MenuItem? BuildBatchRemoveTagMenu(List<ClipboardHistoryEntryRow> rows)
+    {
+        if (rows.Count == 0 || rows.All(r => r.EntryTags.Count == 0)) return null;
+        var menu = new MenuItem { Header = Strings.Clip_Row_RemoveTag };
+        PopulateBatchRemoveTagItems(rows, item => menu.Items.Add(item));
+        return menu;
+    }
+
+    private void PopulateBatchRemoveTagItems(List<ClipboardHistoryEntryRow> rows, Action<Control> add)
+    {
+        if (rows.Count == 0) return;
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (ClipboardHistoryEntryRow row in rows)
+        {
+            foreach (string t in row.EntryTags)
+            {
+                counts[t] = counts.TryGetValue(t, out int c) ? c + 1 : 1;
+            }
+        }
+        foreach ((string tag, int count) in counts
+            .OrderByDescending(kv => kv.Value)
+            .ThenBy(kv => kv.Key, StringComparer.Ordinal))
+        {
+            string captured = tag;
+            Guid[] ids = rows.Where(r => r.EntryTags.Contains(captured, StringComparer.Ordinal))
+                .Select(r => r.Id)
+                .ToArray();
+            var leaf = new MenuItem
+            {
+                Header = count == rows.Count ? tag : $"{tag} ({count}/{rows.Count})",
+            };
+            leaf.Click += (_, _) => BatchEntryTagRemoved?.Invoke(ids, captured);
+            add(leaf);
+        }
     }
 }

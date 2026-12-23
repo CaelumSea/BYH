@@ -397,6 +397,10 @@ internal static partial class Strings_en
         ["Clip_MultiDeselectAll"] = "Deselect all",
         ["Clip_MultiDeleteConfirm"] = "Delete {0} selected clipboard entries?",
         ["Clip_MultiDeleteButton"] = "Delete {0}",
+        ["Clip_MultiAddTagButton"] = "Tag",
+        ["Clip_MultiTagInputTitle"] = "Add tag to {0} selected items",
+        ["Clip_BatchNewGroupForSelection"] = "New group & add selected items…",
+        ["Clip_BatchNoCustomTabsHint"] = "No custom groups yet — create one for the selected items…",
         // Nav tab labels
         ["Clip_Tab_All"] = "📋 All",
         ["Clip_Tab_Links"] = "🔗 Links",

@@ -399,6 +399,10 @@ internal static partial class Strings_zh_CN
         ["Clip_MultiDeselectAll"] = "取消全选",
         ["Clip_MultiDeleteConfirm"] = "删除选中的 {0} 条剪贴板记录？",
         ["Clip_MultiDeleteButton"] = "删除 {0} 项",
+        ["Clip_MultiAddTagButton"] = "加标签",
+        ["Clip_MultiTagInputTitle"] = "为选中的 {0} 项添加标签",
+        ["Clip_BatchNewGroupForSelection"] = "新建分组并加入选中项…",
+        ["Clip_BatchNoCustomTabsHint"] = "还没有自定义分组 — 为选中项新建一个…",
         // Nav tab labels
         ["Clip_Tab_All"] = "📋 全部",
         ["Clip_Tab_Links"] = "🔗 链接",

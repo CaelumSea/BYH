@@ -436,6 +436,85 @@ public static class ClipboardTagStore
         return data with { Assignments = assignments };
     }
 
+    /// <summary>Adds <paramref name="tagName"/> to every entry id in
+    /// <paramref name="entryIds"/> in one pass (one dictionary copy, only touched
+    /// sets cloned). Idempotent per entry. Returns the updated data (same
+    /// reference when nothing changed) and how many entries gained the tag.</summary>
+    public static (ClipboardTagData Data, int Changed) AssignMany(
+        ClipboardTagData data, IReadOnlyCollection<Guid> entryIds, string? tagName)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(entryIds);
+        if (entryIds.Count == 0 || string.IsNullOrWhiteSpace(tagName))
+        {
+            return (data, 0);
+        }
+        string trim = tagName.Trim();
+
+        var assignments = new Dictionary<Guid, IReadOnlySet<string>>(data.Assignments);
+        int changed = 0;
+        foreach (Guid entryId in entryIds)
+        {
+            if (assignments.TryGetValue(entryId, out IReadOnlySet<string>? existing))
+            {
+                if (existing.Contains(trim))
+                {
+                    continue;
+                }
+                var set = new HashSet<string>(existing, StringComparer.Ordinal) { trim };
+                assignments[entryId] = set;
+            }
+            else
+            {
+                assignments[entryId] = new HashSet<string>(StringComparer.Ordinal) { trim };
+            }
+            changed++;
+        }
+
+        return changed == 0 ? (data, 0) : (data with { Assignments = assignments }, changed);
+    }
+
+    /// <summary>Removes <paramref name="tagName"/> from every entry id in
+    /// <paramref name="entryIds"/> in one pass; entries left with zero tags have
+    /// their key dropped (matching <see cref="Unassign"/>). Returns the updated
+    /// data (same reference when nothing changed) and how many entries lost it.</summary>
+    public static (ClipboardTagData Data, int Changed) UnassignMany(
+        ClipboardTagData data, IReadOnlyCollection<Guid> entryIds, string? tagName)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(entryIds);
+        if (entryIds.Count == 0 || string.IsNullOrWhiteSpace(tagName))
+        {
+            return (data, 0);
+        }
+        string trim = tagName.Trim();
+
+        var assignments = new Dictionary<Guid, IReadOnlySet<string>>(data.Assignments);
+        int changed = 0;
+        foreach (Guid entryId in entryIds)
+        {
+            if (!assignments.TryGetValue(entryId, out IReadOnlySet<string>? existing) ||
+                !existing.Contains(trim))
+            {
+                continue;
+            }
+
+            var set = new HashSet<string>(existing, StringComparer.Ordinal);
+            set.Remove(trim);
+            if (set.Count > 0)
+            {
+                assignments[entryId] = set;
+            }
+            else
+            {
+                assignments.Remove(entryId);
+            }
+            changed++;
+        }
+
+        return changed == 0 ? (data, 0) : (data with { Assignments = assignments }, changed);
+    }
+
     private static Dictionary<Guid, IReadOnlySet<string>> Reassign(
         IReadOnlyDictionary<Guid, IReadOnlySet<string>> assignments,
         string oldName, string newName)

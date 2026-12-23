@@ -82,4 +82,4 @@ LhmExePath（空 → 随包 tools\LibreHardwareMonitor\LibreHardwareMonitor.exe�
 2. 日志标签 `[PowerMonitor]`：`StartLhm: launch issued ...`、轮询失败/恢复、历史裁剪条数。
 3. 托盘 tooltip 两行有实时数值；关 LHM 后 ≤ 一个轮询周期变 `(功耗离线)`。
 4. `power-history.jsonl` 每分钟 +1 行；设置页清空后文件归零。
-5. 测试基线 972（Core 792 / Providers 51 / Windows 集成 129）。
+5. 测试基线见 `07-build-publish-run.md`（当前 981：Core 801 / Providers 51 / Windows 集成 129）。

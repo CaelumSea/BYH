@@ -8,7 +8,7 @@
 
 ```powershell
 Set-Location 'C:\dvr\gh-kb\MyProjects\BYH'
-dotnet test SelectionAssistant.slnx -c Release --nologo   # 当前 972/972 通过（Core 792 / Providers 51 / Windows 集成 129）
+dotnet test SelectionAssistant.slnx -c Release --nologo   # 当前 981/981 通过（Core 801 / Providers 51 / Windows 集成 129）
 ```
 
 ## NativeAOT 发布

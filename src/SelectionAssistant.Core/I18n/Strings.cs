@@ -486,6 +486,10 @@ public static partial class Strings
     public static string Clip_MultiDeselectAll => Get(nameof(Clip_MultiDeselectAll));
     public static string Clip_MultiDeleteConfirm => Get(nameof(Clip_MultiDeleteConfirm));
     public static string Clip_MultiDeleteButton => Get(nameof(Clip_MultiDeleteButton));
+    public static string Clip_MultiAddTagButton => Get(nameof(Clip_MultiAddTagButton));
+    public static string Clip_MultiTagInputTitle => Get(nameof(Clip_MultiTagInputTitle));
+    public static string Clip_BatchNewGroupForSelection => Get(nameof(Clip_BatchNewGroupForSelection));
+    public static string Clip_BatchNoCustomTabsHint => Get(nameof(Clip_BatchNoCustomTabsHint));
     // Nav tab labels (built-in)
     public static string Clip_Tab_All => Get(nameof(Clip_Tab_All));
     public static string Clip_Tab_Links => Get(nameof(Clip_Tab_Links));
