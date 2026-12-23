@@ -1368,11 +1368,15 @@ public partial class App : Application
             return;
         }
 
-        RefreshClipboardHistoryWindow();
+        RefreshClipboardHistoryWindow(preserveMultiSelect: false);
         _clipboardHistoryWindow?.Show();
     }
 
-    private void RefreshClipboardHistoryWindow(bool preserveMultiSelect = false)
+    // In-place refreshes (new clipboard capture, pin/tag/group mutations while
+    // the window is already open) default to keeping multi-select alive so a
+    // background clipboard write never silently cancels the user's selection.
+    // Fresh opens pass preserveMultiSelect: false (and Opened resets it too).
+    private void RefreshClipboardHistoryWindow(bool preserveMultiSelect = true)
     {
         if (_clipboardHistoryService is null || _clipboardHistoryWindow is null || _paths is null)
         {

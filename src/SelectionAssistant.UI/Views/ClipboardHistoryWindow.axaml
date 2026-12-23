@@ -451,6 +451,15 @@
            area without occluding interactive controls. These borders are the
            top-most siblings so they win hit-testing over the chrome ring's
            BeginMoveDrag handler. -->
+      <!-- Zero-size focus anchor: when a ContextMenu or Popup closes it takes
+           keyboard focus with it; we return focus to this invisible anchor
+           (a plain Control with no template, so no focus ring and never hit-
+           tested) so Esc / shortcuts bubble to OnWindowKeyDown again. -->
+      <Control x:Name="KeyFocusSink"
+               Width="0" Height="0"
+               Focusable="True"
+               IsHitTestVisible="False" />
+
       <Border x:Name="ResizeCornerNW"
               Width="18" Height="18"
               Margin="-12,-12,0,0"

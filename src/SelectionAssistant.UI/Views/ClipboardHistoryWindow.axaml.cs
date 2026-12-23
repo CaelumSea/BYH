@@ -1111,7 +1111,7 @@ public partial class ClipboardHistoryWindow : Window
         ToolTip.SetTip(row, string.Format(Strings.Clip_TagNavTooltip, tagName));
 
         // Right-click → manage custom tag (rename / set icon / delete).
-        var menu = new ContextMenu();
+        var menu = CreateContextMenu();
         var renameItem = new MenuItem { Header = Strings.Clip_Tag_Rename, Tag = tagName };
         renameItem.Click += (_, _) => ShowTagInputPanel(TagInputMode.Rename, currentName: tagName);
         var iconItem = new MenuItem { Header = Strings.Clip_Tag_SetIcon, Tag = tagName };
@@ -1483,7 +1483,7 @@ public partial class ClipboardHistoryWindow : Window
             {
                 Button cell = MakeCell(ic.Name, UserIconLibrary.StoragePrefix + ic.Name, ic.PathData);
                 // Right-click → delete this user icon from the library.
-                var cellMenu = new ContextMenu();
+                var cellMenu = CreateContextMenu();
                 var del = new MenuItem { Header = Strings.Clip_IconPicker_Delete, Tag = ic.Name };
                 string capturedName = ic.Name;
                 del.Click += (_, _) =>
@@ -1612,7 +1612,7 @@ public partial class ClipboardHistoryWindow : Window
         _iconPicker = popup;
         ((ISetLogicalParent)popup).SetParent(this);
         AttachPopupEntrance(popup, card); // R100 动画3
-        popup.Open();
+        OpenPopup(popup);
     }
 
     /// <summary>Opens a multi-select SVG file picker, reads each file, and raises
@@ -1991,7 +1991,7 @@ public partial class ClipboardHistoryWindow : Window
             input.SelectAll();
         };
         AttachPopupEntrance(popup, card); // R100 动画3
-        popup.Open();
+        OpenPopup(popup);
     }
 
     private void SelectBuiltInTab(ClipboardTab tab)
@@ -2565,6 +2565,16 @@ public partial class ClipboardHistoryWindow : Window
         {
             case Key.Escape:
                 e.Handled = true;
+                // Layered dismissal — always close an open popup BEFORE exiting
+                // multi-select. Popups opened from batch mode (confirm delete,
+                // add tag…) can be open while _isMultiSelectMode is true; if
+                // multi-select is checked first, Esc drops the selection behind
+                // the user's back and leaves the confirm dialog stranded.
+                if (_confirmPopup?.IsOpen == true) { _confirmPopup.Close(); return; }
+                if (_entryTagPopup?.IsOpen == true) { _entryTagPopup.Close(); return; }
+                if (_tagNamePopup?.IsOpen == true) { _tagNamePopup.Close(); return; }
+                if (_iconPicker?.IsOpen == true) { _iconPicker.Close(); return; }
+                if (_fullTextPopup?.IsOpen == true) { _fullTextPopup.Close(); return; }
                 if (_isMultiSelectMode)
                 {
                     ExitMultiSelectMode();
@@ -2574,11 +2584,6 @@ public partial class ClipboardHistoryWindow : Window
                 // rows, and only when nothing else is open/expanded does Esc hide
                 // the window. Without this, a single Esc while a full-text popup
                 // or an expanded row is showing would close the whole window.
-                if (_fullTextPopup?.IsOpen == true) { _fullTextPopup.Close(); return; }
-                if (_iconPicker?.IsOpen == true) { _iconPicker.Close(); return; }
-                if (_tagNamePopup?.IsOpen == true) { _tagNamePopup.Close(); return; }
-                if (_entryTagPopup?.IsOpen == true) { _entryTagPopup.Close(); return; }
-                if (_confirmPopup?.IsOpen == true) { _confirmPopup.Close(); return; }
                 bool anyExpanded = false;
                 foreach (ClipboardHistoryEntryRow r in _filteredRows)
                 {
@@ -2663,7 +2668,7 @@ public partial class ClipboardHistoryWindow : Window
                 if (CurrentSelectedRow is { } moveRow && !moveRow.IsImage &&
                     FindRowContainer(moveRow) is { } moveContainer)
                 {
-                    var flyout = new ContextMenu();
+                    var flyout = CreateContextMenu();
                     PopulateMoveToItems(moveRow, item => flyout.Items.Add(item));
                     flyout.Open(moveContainer);
                 }
@@ -2683,7 +2688,7 @@ public partial class ClipboardHistoryWindow : Window
                 if (CurrentSelectedRow is { } rmRow && rmRow.EntryTags.Count > 0 &&
                     FindRowContainer(rmRow) is { } rmContainer)
                 {
-                    var flyout = new ContextMenu();
+                    var flyout = CreateContextMenu();
                     PopulateRemoveTagItems(rmRow, item => flyout.Items.Add(item));
                     flyout.Open(rmContainer);
                 }
@@ -3049,6 +3054,10 @@ public partial class ClipboardHistoryWindow : Window
         SettingsFooterButton.IsEnabled = false;
         MultiSelectToolbar.IsVisible = true;
         UpdateMultiSelectToolbar();
+        // SearchInput was just disabled, which drops its keyboard focus. Put
+        // focus on our invisible anchor immediately so Esc / shortcuts reach
+        // OnWindowKeyDown right from multi-select entry.
+        KeyFocusSink.Focus();
     }
 
     private void ExitMultiSelectMode()
@@ -3068,6 +3077,9 @@ public partial class ClipboardHistoryWindow : Window
         NavButtonsPanel.IsEnabled = true;
         SettingsFooterButton.IsEnabled = true;
         MultiSelectToolbar.IsVisible = false;
+        // Never leave a batch confirm dialog ("Delete N selected…") stranded
+        // above normal single-select mode after multi-select is dismissed.
+        _confirmPopup?.Close();
     }
 
     private void ToggleMultiSelection(ClipboardHistoryEntryRow row)
@@ -3235,7 +3247,7 @@ public partial class ClipboardHistoryWindow : Window
         _confirmPopup = popup;
         ((ISetLogicalParent)popup).SetParent(this);
         AttachPopupEntrance(popup, card);
-        popup.Open();
+        OpenPopup(popup);
     }
 
     /// <summary>R54 v2: shows a confirmation popup before the destructive
@@ -3284,7 +3296,7 @@ public partial class ClipboardHistoryWindow : Window
             };
             _confirmPopup = nonePopup;
             ((ISetLogicalParent)nonePopup).SetParent(this);
-            nonePopup.Open();
+            OpenPopup(nonePopup);
             return;
         }
 
@@ -3355,7 +3367,7 @@ public partial class ClipboardHistoryWindow : Window
         _confirmPopup = popup;
         ((ISetLogicalParent)popup).SetParent(this);
         AttachPopupEntrance(popup, card); // R100 动画3
-        popup.Open();
+        OpenPopup(popup);
     }
 
     /// <summary>R54 v2: opens a lightweight popup anchored to <paramref name="row"/>
@@ -3468,7 +3480,7 @@ public partial class ClipboardHistoryWindow : Window
         _entryTagPopup = popup;
         ((ISetLogicalParent)popup).SetParent(this);
         AttachPopupEntrance(popup, card); // R100 动画3
-        popup.Open();
+        OpenPopup(popup);
         input.Focus(); // immediate typing, no extra click
     }
 
@@ -3541,7 +3553,7 @@ public partial class ClipboardHistoryWindow : Window
         _fullTextPopup = popup;
         ((ISetLogicalParent)popup).SetParent(this);
         AttachPopupEntrance(popup, card); // R100 动画3
-        popup.Open();
+        OpenPopup(popup);
     }
 
     /// <summary>R54 v2: opens a centered large-image preview popup for an image
@@ -3762,7 +3774,7 @@ public partial class ClipboardHistoryWindow : Window
         _fullTextPopup = popup;
         ((ISetLogicalParent)popup).SetParent(this);
         AttachPopupEntrance(popup, card); // R100 动画3 (图片弹窗也加入场, card scale 与 image zoom 互不干扰)
-        popup.Open();
+        OpenPopup(popup);
     }
 
     private void Reveal(ClipboardHistoryEntryRow row)
@@ -3883,7 +3895,7 @@ public partial class ClipboardHistoryWindow : Window
     /// <c>menu.Open(border)</c>.</summary>
     private ContextMenu BuildRowContextMenu(ClipboardHistoryEntryRow row)
     {
-        var menu = new ContextMenu();
+        var menu = CreateContextMenu();
 
         var copyPaste = new MenuItem { Header = Strings.Clip_Row_CopyPaste, Tag = row };
         copyPaste.Click += (_, _) => PasteAndHide(row);
@@ -4159,9 +4171,86 @@ public partial class ClipboardHistoryWindow : Window
     private List<ClipboardHistoryEntryRow> BatchSelectedRows() =>
         _allRows.Where(r => !r.IsArchived && _multiSelectedIds.Contains(r.Id)).ToList();
 
-    private ContextMenu BuildBatchContextMenu()
+    // Focus restoration after ContextMenu / Popup dismissal.
+    // On Windows + Avalonia 12, closing a ContextMenu or Popup with Esc leaves
+    // FocusManager.Current on the now-detached menu/popup root. Because rows
+    // (Border) and disabled SearchInput are not focusable, subsequent keystrokes
+    // (Esc, Ctrl+Tab, Delete, Ctrl+T…) never reach Window.OnWindowKeyDown until
+    // the user clicks a real Button such as Cancel. Funneling every menu/popup
+    // through these helpers pulls focus back to KeyFocusSink on close — once no
+    // menu or popup is still open and the window is still shown.
+    private readonly HashSet<ContextMenu> _openMenus = [];
+    private readonly HashSet<Popup> _hookedPopups = [];
+    private readonly HashSet<Control> _popupEscapeCards = [];
+    private bool _focusRestoreQueued;
+
+    private ContextMenu CreateContextMenu()
     {
         var menu = new ContextMenu();
+        menu.Opened += (_, _) => _openMenus.Add(menu);
+        menu.Closed += (_, _) =>
+        {
+            _openMenus.Remove(menu);
+            RestoreWindowFocusSoon();
+        };
+        return menu;
+    }
+
+    private void OpenPopup(Popup popup)
+    {
+        if (_hookedPopups.Add(popup))
+        {
+            popup.Closed += (_, _) => RestoreWindowFocusSoon();
+        }
+        if (popup.Child is Control card && _popupEscapeCards.Add(card))
+        {
+            // Tunnel Escape so it closes the popup even when focus sits on one
+            // of its Buttons (Buttons don't handle Escape and PopupRoot does
+            // not forward it back to the main Window).
+            card.AddHandler(
+                InputElement.KeyDownEvent,
+                (_, e) =>
+                {
+                    if (e.Key == Key.Escape)
+                    {
+                        e.Handled = true;
+                        popup.Close();
+                    }
+                },
+                RoutingStrategies.Tunnel,
+                handledEventsToo: true);
+        }
+        popup.Open();
+    }
+
+    private bool IsAnyPopupOpen() =>
+        _iconPicker?.IsOpen == true ||
+        _tagNamePopup?.IsOpen == true ||
+        _fullTextPopup?.IsOpen == true ||
+        _entryTagPopup?.IsOpen == true ||
+        _confirmPopup?.IsOpen == true;
+
+    private void RestoreWindowFocusSoon()
+    {
+        if (_focusRestoreQueued)
+        {
+            return;
+        }
+        _focusRestoreQueued = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _focusRestoreQueued = false;
+            if (!IsVisible || _openMenus.Count > 0 || IsAnyPopupOpen())
+            {
+                return;
+            }
+            KeyFocusSink.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private ContextMenu BuildBatchContextMenu()
+    {
+        var menu = CreateContextMenu();
         Guid[] ids = BatchSelectedIds();
         List<ClipboardHistoryEntryRow> rows = BatchSelectedRows();
 
@@ -4206,14 +4295,14 @@ public partial class ClipboardHistoryWindow : Window
         {
             return;
         }
-        var flyout = new ContextMenu();
+        var flyout = CreateContextMenu();
         PopulateBatchMoveToItems(ids, BatchSelectedRows(), item => flyout.Items.Add(item));
         flyout.Open(MultiMoveToButton);
     }
 
     private void ShowBatchRemoveTagFlyout()
     {
-        var flyout = new ContextMenu();
+        var flyout = CreateContextMenu();
         PopulateBatchRemoveTagItems(BatchSelectedRows(), item => flyout.Items.Add(item));
         if (flyout.Items.Count > 0)
         {
