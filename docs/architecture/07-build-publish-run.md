@@ -39,13 +39,25 @@ dotnet publish src\SelectionAssistant.App\SelectionAssistant.App.csproj `
 
 **漏掉 `LibreHardwareMonitor.exe.config` 会让 LHM 建窗即崩**——里面只有一条绑定重定向（`System.Resources.Extensions 4.0.0.0 → 10.0.0.3`），缺了它 `Aga.Controls` 的嵌入资源抛 `FileLoadException 0x80131040`，用户看到的是「UAC 通过了但软件没起来」。新机器上：解压上游 LHM release 到 `tools\LibreHardwareMonitor\` 再 publish，**不要手工挑文件复制**。
 
-## 分享包（dist）
+## 正式 Release 包与分享包（dist）
 
-```powershell
-# exe 与三个原生库 + tools\ + 文档 → dist\BYH-<ver>-<日期>内测.zip
+自 **`v0.3.0`** 起，GitHub Release 正式资产与本地 `dist/` 分享包统一为**完整 zip**，命名 `BYH-<版本>-win-x64.zip`（例如 `BYH-0.3.0-win-x64.zip`）。发版步骤：
+
+1. 确认 csproj `<Version>` / `<FileVersion>` / `<InformationalVersion>` 已改为 `<版本>` 并打对应 tag `v<版本>`（三者与 `CHANGELOG.md` 同步）。
+2. 停掉运行中的 `BYH.exe`，跑上面的标准 `dotnet publish ... -o artifacts\publish\win-x64-nativeuia`。
+3. 组包（**平铺根目录**，不要多套一层文件夹）：
+   - publish 目录里的全部文件（`BYH.exe` + `av_libglesv2.dll` / `libHarfBuzzSharp.dll` / `libSkiaSharp.dll` + `tools\LibreHardwareMonitor\` 递归 41 文件，含 `LibreHardwareMonitor.exe.config`）；
+   - `docs\providers.example.json` → 包根 `providers.example.json`；
+   - `docs\快速上手.md` → 包根 `快速上手.md`（共 47 个条目）。
+   用标准 Optimal Deflate 压缩（.NET `ZipFile.CreateFromDirectory(..., CompressionLevel.Optimal, ...)` 或等价工具，确保 Windows 资源管理器可直接解压）。
+4. 校验：`BYH.exe` 与 publish 目录逐字节一致、zip CRC 通过、含 `exe.config`；算 zip 的 SHA-256 与字节数写进 `CHANGELOG.md` 对应版本的「发布」小节。
+5. 上传 GitHub Release（附 `--latest`；notes 里写完整 SHA-256 与「**解压整个 zip 后运行，勿单独拷走 BYH.exe**」提示）：
+
+```bash
+gh release create "v<版本>" "dist/BYH-<版本>-win-x64.zip" --title "v<版本>" --notes-file release-notes.md --latest
 ```
 
-`dist/` 同样不入库；包内 `BYH.exe` 必须与 `artifacts/publish/win-x64-nativeuia/BYH.exe` 逐字节一致，CHANGELOG 末尾会记录包大小与 SHA-256 前 8 位。
+`dist/` 不入库。历史 `v0.1.0` / `v0.2.0` Release 只传了裸 `BYH.exe`（缺原生 dll 与 LHM 目录），仅为历史保留；**不要再发裸 exe 作为 Release 资产**。
 
 ## 启动入口
 

@@ -41,7 +41,7 @@ body:
     attributes:
       label: BYH version
       description: Find it in the exe Properties → Details, or `(Get-Item BYH.exe).VersionInfo.ProductVersion`
-      placeholder: "0.1.0"
+      placeholder: "0.3.0"
     validations:
       required: true
 

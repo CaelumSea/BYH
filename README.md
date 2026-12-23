@@ -2,9 +2,9 @@
 
 > Context-aware selection assistant. 选词即用，不离开当前上下文。
 >
-> Status: **main（v0.2.0 之后的开发版，截至 2026-12-23）** · NativeAOT 构建（单 exe + 3 个原生 dll + 随包 `tools\LibreHardwareMonitor`） · Windows 10+ · .NET 10 · [MIT License](#license)
+> Status: **v0.3.0**（2026-12-23 正式版） · NativeAOT 构建（单 exe + 3 个原生 dll + 随包 `tools\LibreHardwareMonitor`） · Windows 10+ · .NET 10 · [MIT License](#license)
 >
-> 版本说明：最新公开 GitHub Release 为 [`v0.2.0`](https://github.com/CaelumSea/BYH/releases/tag/v0.2.0)（2026-08-08，只含裸 `BYH.exe`，早于功耗监控与 LHM 随包）；日常现役与内测分发用的是本地 `main` 构建和 `dist/` 内测 zip。csproj 程序集版本号目前仍写 `0.1.0`（未随 tag 上调）。
+> 下载：最新公开 GitHub Release 为 [`v0.3.0`](https://github.com/CaelumSea/BYH/releases/tag/v0.3.0)，资产 **`BYH-0.3.0-win-x64.zip`**（含 `BYH.exe` + 3 个原生库 + 完整 `tools\LibreHardwareMonitor` + `providers.example.json` + `快速上手.md`）。**请下载 zip 并解压整个目录运行，不要单独拷走 `BYH.exe`**。csproj 版本号（`Version` / `FileVersion` / `InformationalVersion`）已同步到 `0.3.0`。历史版本 `v0.2.0`（2026-08-09）只附裸 exe、早于 LHM 随包，仅供回溯。
 
 BYH 在后台常驻，通过全局快捷键直达屏幕上当前选中或框选的内容——**一个工具搞定截图 OCR、即时翻译、剪贴板历史、启动器、提示词模板**，全程不离开当前窗口。
 
@@ -68,7 +68,7 @@ BYH 在后台常驻，通过全局快捷键直达屏幕上当前选中或框选�
 
 ## 安装与首次启动
 
-1. 把发布包解压到任意目录（例如 `C:\Tools\BYH\`）。解压后的上手说明见 [docs/快速上手.md](docs/快速上手.md)，发布包在 `dist/`，源码构建产物在 `artifacts/publish/win-x64-nativeuia/`。
+1. 从 [GitHub Releases](https://github.com/CaelumSea/BYH/releases/latest) 下载 `BYH-<版本>-win-x64.zip` 并解压到任意目录（例如 `C:\Tools\BYH\`）。解压后的上手说明见包内 `快速上手.md`（仓库内为 [docs/快速上手.md](docs/快速上手.md)）；本地 `dist/` 放的是同一份 zip，源码构建产物在 `artifacts/publish/win-x64-nativeuia/`。
 2. 双击 `BYH.exe`。首次启动会在 `%LOCALAPPDATA%\BYH\` 建好配置目录与子目录。
 3. 托盘出现 BYH 图标 = 运行中。所有快捷键即刻可用，但 **OCR / 翻译需要先在设置里配 provider**（见下）。
 
@@ -163,7 +163,7 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj \
   -c Release -r win-x64 -o artifacts/publish/win-x64-nativeuia
 ```
 
-**产物不进 git**，形态是「`BYH.exe` + 3 个原生 dll + `tools\LibreHardwareMonitor\`」整目录，不能只拷走单个 exe（详见 [07 构建发布](docs/architecture/07-build-publish-run.md)）。务必带 `-o artifacts/publish/win-x64-nativeuia` 发布：`BYH.cmd`、桌面快捷方式与「重启 BYH」都指向这个路径，不带 `-o` 只会写 `bin/.../publish/`。GitHub Releases 上公开的 `v0.2.0` 只是 8 月的单 exe 旧包；当前内测完整包在本地 `dist/`。
+**产物不进 git**，形态是「`BYH.exe` + 3 个原生 dll + `tools\LibreHardwareMonitor\`」整目录，不能只拷走单个 exe（详见 [07 构建发布](docs/architecture/07-build-publish-run.md)）。务必带 `-o artifacts/publish/win-x64-nativeuia` 发布：`BYH.cmd`、桌面快捷方式与「重启 BYH」都指向这个路径，不带 `-o` 只会写 `bin/.../publish/`。正式分发使用 GitHub Releases 的 `BYH-<版本>-win-x64.zip` 完整包（本地 `dist/` 同步放一份）。
 
 ---
 

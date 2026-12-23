@@ -20,6 +20,8 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Relea
 
 `artifacts/publish/win-x64-nativeuia/BYH.exe` 是仓库约定基线，也是 `BYH.cmd` 和桌面快捷方式实际启动的 exe；`dotnet publish` 不带 `-o` 只写 `bin/.../publish/`，改了代码却跑快捷方式会跑到旧产物。需 .NET 10 SDK + VS Build Tools 2022 C++ 工作负载（NativeAOT）。csproj 已钉 `<RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>`：ILCompiler <10.0.14 命中 CVE-2026-111497（NU1903），在 `/warnaserror` 下直接报错。
 
+发版规则：打 tag `v<X.Y.Z>` 前必须把 csproj `<Version>` / `<FileVersion>` / `<InformationalVersion>` 与 `CHANGELOG.md` 同步到 `X.Y.Z`（`AssemblyVersion` 按 csproj 注释约定仅破坏运行契约时升）。GitHub Release 资产**只传完整 zip `BYH-<版本>-win-x64.zip`**（含 publish 目录全部文件 + `providers.example.json` + `docs/快速上手.md`），**禁止只传裸 `BYH.exe`**（缺 3 个原生 dll 和 LHM 目录，换机跑不起来、LHM 起不来）。
+
 ## 技术栈与目录
 
 .NET 10 + Avalonia 12.1 + Win32 P/Invoke。`PublishAot=true` + `TrimMode=full`。
@@ -50,7 +52,7 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Relea
 
 ## 当前状态与下一步
 
-- **版本与发布态**：最新公开 GitHub tag / Release 是 **`v0.2.0`**（2026-08-08，commit `b0d8a17`，只附裸 `BYH.exe`，早于 LHM 随包）；现役日常使用的是本地 `main` 发布到 `artifacts/publish/win-x64-nativeuia` 的 NativeAOT 构建（csproj `<Version>` 暂仍为 `0.1.0`）。内测分发走 `dist/` 下重打的 zip（含 `tools\LibreHardwareMonitor` 完整目录），最新包哈希记在 `CHANGELOG.md`。
+- **版本与发布态**：最新公开 GitHub tag / Release 是 **`v0.3.0`**（2026-12-23，资产为完整包 `BYH-0.3.0-win-x64.zip`，含 `tools\LibreHardwareMonitor` 41 文件与 `快速上手.md`）；csproj `Version` / `FileVersion` / `InformationalVersion` 均为 `0.3.0`（`AssemblyVersion` 按约定保持 `0.1.0.0`）。日常本机运行的是同一 NativeAOT 发布到 `artifacts/publish/win-x64-nativeuia` 的构建，`dist/` 下放同一份 zip，包哈希记在 `CHANGELOG.md`。旧 `v0.2.0`（2026-08-09，`b0d8a17`）只附裸 `BYH.exe` 且不含 LHM，仅作历史回溯。
 - **设置页真实结构（8 个导航页，`SettingsPage` 枚举）**：`Dashboard`（仪表盘）/ `General`（常规：语言、显示名、三组快捷键与鼠标和弦、Ocean Eyes 触发与截图保存/自动保存/剪贴板/UIA 框选辅助）/ `Functions`（动作：**LLM Provider CRUD + 密钥 + 模型拉取** + 提示词模板；`Translation` 独立导航页已不存在，`SelectProviderForEditing` 切到 `Functions`）/ `Vision`（视觉：OCR Provider/模型选择、Prompt、策略、思考开关、UIA 预填）/ `Tts`（朗读/Speak）/ `PowerMonitor`（功耗）/ `Launcher`（启动器）/ `ClipboardHistory`（剪贴板）。默认尺寸 `1320×840`（最小 `1240×720`）。
 - **窗口与焦点**：`QuickToolsWindow` 已于 R40 退役删除——`Ctrl+Alt+Q`（及可选左右键 chord）直接进入全屏 `RegionSelectOverlay`，确认后截图送进 `ToolbarWindow`（NOACTIVATE，**懒 OCR**：先显示「未识别」签名模式，按 `F`/`Z`/`J`/`R`/`C`/`S` 动作键才跑一次 OCR 再执行对应动作）。`ResultWindow` 是 `Topmost=true` + `Activate()`（焦点放 `CopySourceButton` 而非源文本框），`Deactivated` 在 400ms grace 之后且非 `IsBusy` 时自动隐藏。剪贴板与启动器窗口 `Deactivated` 立即 `Hide()`（剪贴板失焦还会退出多选并释放行模型/位图缓存）。
 - **剪贴板机制要点**：图片上限 `maxImageEntries` 支持 `0 = 不限`（默认 50，置顶豁免；图片**永不归档**，超上限或手动删除即连 `.png/.dib` 删除并写日志；文本仅在被系统 LRU 淘汰时归档，手动 Delete/清除更老不归档；**归档文本只在输入搜索词时出现**，空搜索列表只显示未归档条目）。图片复制统一 `GalleryImageClipboard.CopyPng` → `SetImageDibAndPng`（CF_DIB+CF_PNG，PNG 解码用 SkiaSharp）。多选：`Ctrl+单击` 或长按进入，右键批量菜单（加标签/移除标签/移动到分组/删除），工具条与多选下 `Ctrl+T/M/R` 同样走批量；自定义分组支持图片，内置分类 `SetGroupOverride` 仅文字；批量实现集中在 `Core/Clipboard/ClipboardEntryBatch.cs` + `ClipboardTagStore.AssignMany/UnassignMany`，一批一锁一次落盘。多选 `Esc` 严格分层（先关确认框/输入框等 `Popup` → 退多选 → 收展开行 → 隐藏窗口）；菜单/弹窗统一走 `CreateContextMenu()`/`OpenPopup()`，关闭后焦点回落到 0×0 锚点 `KeyFocusSink`（防止焦点卡在已脱离视觉树的菜单里导致 Esc/快捷键失灵）。相册交互（单击选中/双击大图/`Delete` 再按一次确认批量删）见 README。

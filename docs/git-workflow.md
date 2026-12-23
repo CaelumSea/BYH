@@ -162,19 +162,23 @@ git -C /<repo-root> worktree prune
 
 ## 10. GitHub Releases 分发流程
 
-编译产物（BYH.exe + native DLL）**不进 git**，每次发版用 `gh release` 上传到 GitHub Releases 页：
+编译产物（BYH.exe + native DLL + `tools\`）**不进 git**，每次发版先按 [`07-build-publish-run.md`](architecture/07-build-publish-run.md#正式-release-包与分享包dist) 打成完整 zip 再上传：
 
 ```bash
-# 1. 本地编译出干净的 release 产物
+# 1. 先把 csproj Version/FileVersion/InformationalVersion 与 CHANGELOG 同步到 0.X.0，再编译干净产物（先停掉运行中的 BYH）
 dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64-nativeuia
 
-# 2. 打 tag + 上传到 Releases（产物从 artifacts/publish/win-x64-nativeuia/ 取；发布前确认 BYH.exe 已包含完整随包目录或按当前分发形态打 zip）
+# 2. 打包 dist/BYH-0.X.0-win-x64.zip（publish 全部文件 + providers.example.json + 快速上手.md），打 tag 并推 main 与 tag
+git tag -a v0.X.0 -m "BYH v0.X.0"
+git push origin main v0.X.0
+
+# 3. 上传完整 zip 到 Releases（不要传裸 BYH.exe）
 gh release create v0.X.0 \
-  artifacts/publish/win-x64-nativeuia/BYH.exe \
+  dist/BYH-0.X.0-win-x64.zip \
   --title "v0.X.0 — Windows" \
-  --notes "Release notes here."
+  --notes-file release-notes.md --latest
 ```
 
-用户从 `https://github.com/CaelumSea/BYH/releases` 下载现成 exe，不必自己装 .NET SDK 编译。
+用户从 `https://github.com/CaelumSea/BYH/releases` 下载 zip、解压整目录即可运行，不必自己装 .NET SDK 编译。
 
-**macOS 版本**：不计划。BYH 定位为 Windows 专属工具（详见 CHANGELOG 的 [Unreleased] 段）。
+**macOS 版本**：不计划。BYH 定位为 Windows 专属工具（详见 CHANGELOG 的 [0.2.0] 段「macOS 移植已取消」）。
