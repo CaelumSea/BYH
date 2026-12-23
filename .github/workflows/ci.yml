@@ -39,7 +39,7 @@ jobs:
         run: dotnet build SelectionAssistant.slnx -c Release --no-restore /warnaserror
 
       - name: Test
-        # ~660 tests across Core / Providers / Windows.IntegrationTests.
+        # ~980 tests across Core / Providers / Windows.IntegrationTests.
         # Windows.IntegrationTests need a Windows desktop session (P/Invoke +
         # clipboard/hook), which windows-latest provides.
         run: dotnet test SelectionAssistant.slnx -c Release --no-build --verbosity normal

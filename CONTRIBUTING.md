@@ -20,8 +20,9 @@ You need:
 ```bash
 git clone https://github.com/CaelumSea/BYH.git
 cd BYH
-dotnet build SelectionAssistant.slnx -c Release     # 0 warnings expected
-dotnet test SelectionAssistant.slnx                  # ~660 tests (Windows)
+dotnet restore SelectionAssistant.slnx
+dotnet build SelectionAssistant.slnx -c Release --no-restore /warnaserror  # 0 warnings expected (same gate as CI)
+dotnet test SelectionAssistant.slnx -c Release --no-build                   # 981 tests (Core 801 / Providers 51 / Windows 129)
 ```
 
 On macOS, build `Core`/`Providers` individually. BYH is Windows-only; the
@@ -63,7 +64,7 @@ the app at runtime:
   `TrimMode=full`. JSON serialization is hand-written `Utf8JsonReader/Writer`.
   Don't introduce `System.Text.Json` reflection-based (de)serialization or
   `Activator.CreateInstance`.
-- **`[DllImport]` → `[LibraryImport]` migration is partial (69/120).** New
+- **`[DllImport]` → `[LibraryImport]` migration is partial (69/122).** New
   P/Invoke should use `[LibraryImport]` with explicit `EntryPoint="...W"`
   where Win32 only exports the `W` variant. See `docs/AUDIT-findings.md`
   entry M4 for the trap list (`StringMarshalling.Utf16` ≠ `CharSet.Unicode`,

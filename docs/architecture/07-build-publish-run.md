@@ -8,8 +8,12 @@
 
 ```powershell
 Set-Location 'C:\dvr\gh-kb\MyProjects\BYH'
-dotnet test SelectionAssistant.slnx -c Release --nologo   # 当前 981/981 通过（Core 801 / Providers 51 / Windows 集成 129）
+dotnet restore SelectionAssistant.slnx
+dotnet build SelectionAssistant.slnx -c Release --no-restore /warnaserror --nologo  # 与 CI 同门禁，0 警告
+dotnet test SelectionAssistant.slnx -c Release --no-build --nologo                  # 当前 981/981（Core 801 / Providers 51 / Windows 集成 129）
 ```
+
+**ILCompiler / NU1903 注意**：`SelectionAssistant.App.csproj` 显式钉了 `<RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>`。原因是 NativeAOT 的 `Microsoft.DotNet.ILCompiler` 跟随 `RuntimeFrameworkVersion` 解析（SDK 10.0.302 默认给 10.0.10），而 `<10.0.14` 的 ILCompiler 在 2026-11-03 披露 Brotli 高危漏洞 `CVE-2026-111497`（`GHSA-p3jp-9v83-76w9`），CI 开 `/warnaserror` 会直接报 `error NU1903`。以后升级 .NET SDK 时留意同步抬高此版本（不要靠关审计压警告）。
 
 ## NativeAOT 发布
 
@@ -22,14 +26,18 @@ dotnet publish src\SelectionAssistant.App\SelectionAssistant.App.csproj `
   -c Release -r win-x64 --nologo -o artifacts\publish\win-x64-nativeuia
 ```
 
+**必须带 `-o` 发布**：`BYH.cmd`、桌面快捷方式（`create-launchers.ps1` 生成）都指向 `artifacts\publish\win-x64-nativeuia\BYH.exe`。不带 `-o` 只写到 `bin\Release\net10.0-windows\win-x64\publish\`，快捷方式会启动旧构建。
+
 **产物**：`artifacts\publish\win-x64-nativeuia\`
-- `BYH.exe`（NativeAOT，无 PDB；R36 起 exe 名跟随 `<AssemblyName>BYH</AssemblyName>`，任务管理器进程名亦为 `BYH`）
-- `av_libglesv2.dll`、`libHarfBuzzSharp.dll`、`libSkiaSharp.dll`
-- `tools\LibreHardwareMonitor\`（41 个文件，含 `LibreHardwareMonitor.exe.config`）
+- `BYH.exe`（NativeAOT 原生二进制；exe 名跟随 `<AssemblyName>BYH</AssemblyName>`，任务管理器进程名亦为 `BYH`）
+- `av_libglesv2.dll`、`libHarfBuzzSharp.dll`、`libSkiaSharp.dll`（3 个原生 dll 必须与 exe 同目录）
+- `tools\LibreHardwareMonitor\`（顶层 30 个文件 + 11 个子目录，**递归共 41 个文件**；含 `LibreHardwareMonitor.exe.config`）
 
 **要求**：0 AOT/裁剪警告（TrimMode=full）。
 
-**`tools\LibreHardwareMonitor` 是随包第三方工具，必须整目录**：源目录不入库（见 `.gitignore`，19MB 本地解压物），但 `SelectionAssistant.App.csproj` 用 `CopyToPublishDirectory` 整目录拷进产物，所以发版前必须保证本地那份是完整的 45 文件解压目录。**漏掉 `LibreHardwareMonitor.exe.config` 会让 LHM 建窗即崩**——里面只有一条绑定重定向（`System.Resources.Extensions 4.0.0.0 → 10.0.0.3`），缺了它 `Aga.Controls` 的嵌入资源抛 `FileLoadException 0x80131040`，用户看到的是「UAC 通过了但软件没起来」。新机器上：解压上游 LHM release 到 `tools\LibreHardwareMonitor\` 再 publish。
+**`tools\LibreHardwareMonitor` 是随包第三方工具，必须整目录**：源目录不入库（见 `.gitignore`）。实测完整解压目录**顶层有 34 个文件 + 11 个子目录，递归共 45 个文件**；csproj 用 `CopyToPublishDirectory` 递归拷贝但 `Exclude` 掉 `LHM.zip`、`*.pdb`、`*.xml`（顶层正好各排掉 `LHM.zip`、2 个 `.pdb`、1 个 `.xml` 共 4 个文件，本地化子目录原样保留），所以发布目录**顶层 30 个文件 + 11 个子目录、递归共 41 个文件**。发版前保证本地源目录是完整的 45 文件解压结果即可。
+
+**漏掉 `LibreHardwareMonitor.exe.config` 会让 LHM 建窗即崩**——里面只有一条绑定重定向（`System.Resources.Extensions 4.0.0.0 → 10.0.0.3`），缺了它 `Aga.Controls` 的嵌入资源抛 `FileLoadException 0x80131040`，用户看到的是「UAC 通过了但软件没起来」。新机器上：解压上游 LHM release 到 `tools\LibreHardwareMonitor\` 再 publish，**不要手工挑文件复制**。
 
 ## 分享包（dist）
 
@@ -48,7 +56,7 @@ dotnet publish src\SelectionAssistant.App\SelectionAssistant.App.csproj `
 | 直接 exe | `artifacts\publish\win-x64-nativeuia\BYH.exe` |
 | 托盘重启 | 托盘右键 → "重启 BYH"（`RequestRestart`：spawn 新进程 + 退出旧的） |
 
-**单实例锁**：`Program.Main` 命名 Mutex；第二个实例静默退出。
+**单实例锁**：`Program.Main` 命名 Mutex（`Global\BYH_ByYourHand_SingleInstance`）；第二个实例静默退出。托盘「重启 BYH」（`--restart` 参数链路）会先 spawn 新进程再退出旧进程，新进程对 Mutex 释放有一个短 grace 等待，不会因此自杀。
 
 ## 探针命令（CLI 工具，跳过单实例锁）
 
@@ -88,19 +96,19 @@ dotnet publish src\SelectionAssistant.App\SelectionAssistant.App.csproj `
 ```
 Program.Main(args)
   ├── --probe-* / --set-secret 分支 → 执行后 return（不进单实例锁）
-  ├── 命名 Mutex 单实例锁（第二实例退出）
+  ├── 命名 Mutex 单实例锁（第二实例退出；--restart 带 Mutex 释放等待）
   └── BuildAvaloniaApp().StartWithClassicDesktopLifetime(args)
         → App.OnFrameworkInitializationCompleted
-          ├── 创建七窗口 + TrayIcon
-          ├── settingsWindow 事件接线（Provider/PromptTemplate/QuickTools 快捷键 CRUD）
-          ├── quickToolsWindow 事件接线（Action/ManagePrompts）
-          ├── toolbarWindow.Opened → new SelectionRuntime().Start()
-          │     ├── 鼠标钩子 Start（原生线程）
-          │     ├── 读取 ocean-eyes.json（兼容旧 quick-tools.json 迁移）；默认 Ctrl+Alt+Q + chord 关闭
-          │     ├── RegisterHotKey 专用线程 → Dispatcher → QuickTools.ShowAt
-          │     ├── 可选 _chordDetector.ChordDetected → ChordTriggered
-          │     └── toolbarWindow.PasteRequested → OnPasteRequested（Ctrl+V）
-          └── 快捷键/chord 共用 QuickTools.ShowAt 入口
+          ├── 加载 ui-language.json 等语言设置（在 new 任何窗口之前）
+          ├── 创建常驻 7 个 Window（Toolbar/Result/Settings/Prompt/Spotlight/ClipboardHistory/OcrText）+ RegionSelectOverlay + TrayIcon
+          ├── 应用持久化的 Spotlight / 剪贴板窗口尺寸；接线各窗口事件（设置页 CRUD、剪贴板 Paste/Tag/Pin 等）
+          ├── _regionOverlay 事件（RegionSelected → OnRegionSelected；ConfirmedEnterPressed → RequestOceanEyesSave；右键重画 → ResetForRedraw）
+          ├── SelectionRuntime 启动：鼠标钩子、剪贴板监听（ClipboardHistoryService）、功耗监控轮询（默认关）
+          └── 注册独立全局热键（WindowsGlobalHotKey，各自后台消息循环线程）：
+                Ocean Eyes：ocean-eyes.json（旧 quick-tools.json 自动迁移）→ 默认 Ctrl+Alt+Q → OnOceanEyesTriggered → RegionSelectOverlay
+                可选 chord：_chordDetector.ChordDetected（MouseChordEnabled，默认关）→ 同样进 Ocean Eyes
+                启动器 Spotlight：spotlight-trigger.json → 默认 Ctrl+Alt+Space → OnSpotlightTriggered（toggle SpotlightWindow）
+                剪贴板历史：clipboard-history-trigger.json → 默认 Ctrl+Alt+V → OnClipboardHistoryTriggered（toggle ClipboardHistoryWindow）
 ```
 
 ## 关键文件
@@ -108,7 +116,7 @@ Program.Main(args)
 | 文件 | 职责 |
 |---|---|
 | `App/Program.cs` | 入口；探针分支；单实例 Mutex；启动 Avalonia |
-| `App/App.axaml.cs` | 七窗口 + TrayIcon；事件接线；重启；退出 |
+| `App/App.axaml.cs` | 常驻窗口 + RegionSelectOverlay + TrayIcon + 四路热键；事件接线；重启；退出 |
 | `App/SelectionRuntime.cs` | 组合根；钩子/会话/Provider/PromptTemplate 生命周期 |
 | `App/SelectionAssistant.App.csproj` | NativeAOT 配置；AvaloniaResource（图标） |
 | `App/App.axaml` | FluentTheme + 跨程序集 Ivory Jade StyleInclude |
@@ -117,7 +125,7 @@ Program.Main(args)
 
 ## 改动检查清单
 
-- [ ] 改构建：保持 0 警告；TrimMode=full。
-- [ ] 改发布：杀旧进程再 publish；复制到标准路径。
+- [ ] 改构建：保持 `/warnaserror` 0 警告；TrimMode=full；升级 SDK 时确认 `RuntimeFrameworkVersion`（ILCompiler）≥ 已修补漏洞版本。
+- [ ] 改发布：先停旧 `BYH.exe` 进程再 `dotnet publish ... -o artifacts\publish\win-x64-nativeuia`（不带 `-o` 时快捷方式跑旧版）；确认 `tools\LibreHardwareMonitor\LibreHardwareMonitor.exe.config` 在发布目录里。
 - [ ] 改启动：保持单实例锁；探针分支在锁之前 return。
 - [ ] 改图标：替换 Assets/app-icon.png + .ico；csproj AvaloniaResource；重发布。

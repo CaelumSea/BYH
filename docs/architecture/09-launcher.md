@@ -1,8 +1,10 @@
-# 09. R23 快捷启动器（Quick Launcher）+ R32 Spotlight 搜索面板
+# 09 · 快捷启动器与 Spotlight 搜索面板
 
-> **作用**：
-> - **R23 快捷启动器**：用户在 QuickTools 面板（默认 Ctrl+Alt+Q 唤出）里一键启动常用软件或打开网页，可在设置页增删改、调顺序、配参数模板。每条启动项支持从 exe 自动提取图标，参数中可用 `{clip}`/`{sel}`/`{prompt:提示语}` 占位符做动态替换。
-> - **R32 SpotlightWindow**：独立的搜索面板（默认 Ctrl+Alt+Space），Spotlight/PowerToys-Run 风格——顶部搜索框过滤启动项，↑↓ 选中、Enter 启动、Ctrl+Enter 编辑、Esc 关闭。和 QuickTools 完全独立但共用同一份启动项数据。
+> **作用（现役入口，2026-12-23 核对）**：
+> - **启动器数据与执行层（原 R23）**：`LauncherEntry` 记录 + CRUD + 参数占位符 + `LauncherRunner` 仍然现役；在设置页 **启动器（Launcher）** 分区增删改、调顺序、配参数模板与快捷键。启动项分两类 `LauncherKind`：`LocalApp = 0`（本地程序，可带参数与工作目录；要跑命令行脚本就把 `.cmd`/终端 exe 作为目标并配参数，**没有独立的「命令」枚举值**）和 `WebUrl = 1`（默认浏览器打开 URL）。参数支持 `{clip}` / `{sel}` / `{prompt:提示语}` 占位符，图标支持 exe 提取与磁盘缓存。
+> - **交互入口（R32 `SpotlightWindow`）**：独立搜索面板，默认快捷键 `Ctrl+Alt+Space`（可在设置→启动器页改，配置文件 `spotlight-trigger.json`）。顶部搜索框过滤（子串 → 连续首字母 → 拼音首字母三段匹配），↑↓ 选中、`Enter` 启动、`Ctrl+Enter` 去设置页编辑、`Esc` 或失焦关闭。
+>
+> **已退役（勿再引用）**：早期 R23 启动项曾嵌在 `QuickToolsWindow` 面板里；该面板在 **R40 已删除**。`Ctrl+Alt+Q` 现在只触发 Ocean Eyes 框选，不再显示启动器。`SettingsWindow` 第 7 个导航按钮是 `Launcher`（共 8 个，不是早期文档写的「第 5 个」）。
 
 架构参照 R15 自定义功能系统（`04-prompt-templates.md`）—— Core record → Set → Store → Row → 编辑窗 → Runtime → App 接线 → 测试，每层都一一对应。读这一节前可先扫一眼 `04-prompt-templates.md` 摸整体模式。
 
@@ -16,21 +18,21 @@
   └─ ↑/↓ 调序 → MoveUp/DownCommand                       → LauncherEntryMoved(id, delta)
        │
        ▼ (SettingsWindow raises these events)
-App.axaml.cs (OnLauncherEntryAdded/Saved/Deleted/Moved)
+App.axaml.cs (SettingsWindow launcher 事件 handlers)
   └─ await SelectionRuntime.Add/Save/Delete/MoveLauncherEntryAsync
        ├─ 改内存 _launcherEntries
        └─ LauncherEntryStore.Save → launcher-entries.json (原子写)
        │
-       ▼ (await RefreshSettingsAsync)
-       ├─ SettingsWindow.SetLauncherEntries (刷新设置页列表)
-       ├─ QuickToolsWindow.SetLauncherEntries (刷新 QuickTools 启动器区)
-       └─ App.LoadLauncherIconsAsync (异步加载图标，推回 UpdateLauncherIcon)
-
-用户在 QuickTools 点启动项
-  └─ LauncherEntryRow.RunCommand → LauncherRunRequested(entryId, sel, clip)
-       │ (QuickTools 已读剪贴板 + 选中)
        ▼
-App.OnLauncherRunRequested
+       ├─ SettingsWindow.SetLauncherEntries (刷新设置页列表)
+       ├─ SpotlightWindow.SetLauncherEntries (刷新启动器面板列表)
+       └─ App.LoadLauncherIconsAsync (先读 launcher-icons/ 磁盘缓存，未命中再异步提图/favicon，推回 UpdateLauncherIcon)
+
+用户在 Spotlight 选中项按 Enter（或鼠标点击列表行）
+  └─ SpotlightWindow.LaunchCurrentAsync → Hide() → LauncherRunRequested(entryId, selection, clip)
+       │ （Spotlight 不抓选区上下文：selection = null；clip = 当前剪贴板文本）
+       ▼
+App.OnLauncherRunRequested（启动入口统一入口）
   └─ SelectionRuntime.StartLauncherLaunchAsync(id, clip, sel)
        ├─ ParameterReplace.Expand(args, clip, sel)
        │    ├─ {clip} → 剪贴板文本
@@ -77,7 +79,7 @@ App.OnLauncherRunRequested
 
 - `src/SelectionAssistant.Infrastructure/Configuration/ByhApplicationPaths.cs`
   - `LauncherEntriesFile` → `<BaseDirectory>/launcher-entries.json`
-  - `LauncherIconsDirectory` → `<BaseDirectory>/launcher-icons/`（预留，目前图标不落盘，只 in-memory）
+  - `LauncherIconsDirectory` → `<BaseDirectory>/launcher-icons/`（**真实使用的本地 exe 图标 PNG 磁盘缓存目录**，启动时自动创建）
 
 ### Platform.Windows 层（Win32 互操作 + 启动执行）
 
@@ -103,15 +105,15 @@ App.OnLauncherRunRequested
   - 事件：`EntryCreated(name, kind, target, args, workDir)` / `EntrySaved(id, name, kind, target, args, workDir)`
   - 文件浏览用 `Avalonia.Platform.Storage.StorageProvider`（不调 Win32）
 - `src/SelectionAssistant.UI/Views/ParameterInputDialog.axaml(.cs)` — `{prompt:...}` 运行时输入小弹窗（只有提示语 + 输入框 + 确定/取消）
-- `src/SelectionAssistant.UI/Views/SettingsWindow.axaml(.cs)` — 新增"启动器"分区（第 5 个 SettingsNav）
+- `src/SelectionAssistant.UI/Views/SettingsWindow.axaml(.cs)` — "启动器"分区 `LauncherSection`（第 7 个 SettingsNav）
   - `LauncherList` ItemsControl 绑 `_launcherRows`
-  - 4 个事件：`LauncherEntryAdded`/`Saved`/`Deleted`/`Moved`
+  - 启动项 CRUD 事件：`LauncherEntryAdded`/`Saved`/`Deleted`/`Moved`
   - `SetLauncherEntries(entries)` + `UpdateLauncherIcon(id, bitmap)`（App 异步推图标用）
-- `src/SelectionAssistant.UI/Views/QuickToolsWindow.axaml(.cs)` — 启动器区在 Row 5（OCR 按钮之后，自定义指令之前）
-  - 窗口高度 480 → 560
-  - `ScrollViewer MaxHeight=120` 包住 `ItemsControl` 防止启动项太多撑爆窗口
-  - 每行：`[图标 20×20] [名称]`，点击 = 启动
+  - 同页还放 Spotlight 快捷键配置卡（`SpotlightKeyboardShortcutToggle` 等）
+- `src/SelectionAssistant.UI/Views/SpotlightWindow.axaml(.cs)` — **唯一的快捷启动器面板**（承接了原 QuickTools 的启动项列表角色，同时支持键盘搜索）
   - `SetLauncherEntries(entries)` / `UpdateLauncherIcon(id, bitmap)` / `LauncherRunRequested(id, sel, clip)` 事件
+  - 行点击或 `Enter` 直接启动；`Ctrl+Enter` 触发 `LauncherEditRequested(id)` 跳设置页编辑
+  - `QuickToolsWindow.axaml` **已不存在**，不要再去改它的 Row 5 或高度
 
 ### App 层（组合根）
 
@@ -129,11 +131,11 @@ App.OnLauncherRunRequested
   - 持久化失败不回滚内存（和 PromptTemplates/Vision 一致）
 
 - `src/SelectionAssistant.App/App.axaml.cs`
-  - 订阅 SettingsWindow 4 个 launcher 事件 + QuickTools 1 个 LauncherRunRequested 事件
-  - `RefreshSettingsAsync` 里推 launcher entries 给两个窗口 + fire-and-forget `LoadLauncherIconsAsync`
-  - `LoadLauncherIconsAsync`：每条 entry 起异步任务 → LocalApp 调 `WindowsIconExtractor`、WebUrl 调 Google S2 favicon → 推回 `UpdateLauncherIcon`
-  - `OnLauncherRunRequested`：调 `StartLauncherLaunchAsync`，若 `NeedsPrompt` 则 `CollectPromptAnswersAndCompleteAsync`（逐个弹 ParameterInputDialog，TaskCompletionSource 转 await）
-  - 失败静默（不弹错误窗，只在 Debug 输出）
+  - 订阅 `SettingsWindow` 的 launcher CRUD 事件与 `SpotlightWindow.LauncherRunRequested` / `LauncherEditRequested`（以及启动时给 `spotlightWindow` 初始化 `SetLauncherEntries`）
+  - 启动项变更后推给 **两个**消费者：`SettingsWindow` 和 `SpotlightWindow`，并触发异步图标加载 `LoadLauncherIconsAsync`
+  - `LoadLauncherIconsAsync`：LocalApp 先查 `GetLauncherIconCacheFile(target)` 磁盘缓存（miss 再后台调 `WindowsIconExtractor` 并写入 PNG 缓存），WebUrl 用 favicon → 推回 `_settingsWindow.UpdateLauncherIcon` 与 `_spotlightWindow.UpdateLauncherIcon`
+  - `OnLauncherRunRequested`：调 `StartLauncherLaunchAsync`，若 `NeedsPrompt` 则 `CollectPromptAnswersAndCompleteAsync`（逐个弹 `ParameterInputDialog`）
+  - 失败处理以当前代码为准（`LauncherLaunchResult.ErrorMessage` 返回，不抛后台崩溃异常）
 
 ### CLI 探针
 
@@ -195,10 +197,10 @@ App.OnLauncherRunRequested
 3. **参数替换在 Launch 时做，不在保存时做** — 保证保存的就是用户原始模板。
 4. **网页启动用 `UseShellExecute=true`** — 让系统默认浏览器处理，不假设 Chrome 路径。
 5. **本地软件启动用 `UseShellExecute=false`** — 要支持工作目录 + 字面参数传递。
-6. **图标缓存键用 entryId**（不是 target 路径）—— 用户改 target 后，row.Icon 会随 `RefreshSettingsAsync` 重置（因为 SetLauncherEntries 清空重建 rows）。**当前图标不落盘**（仅 in-memory，每次启动重提）—— 如果未来要落盘缓存，键要用 `{entryId}_{targetHash}.png` 避免 target 改了缓存还命中。
+6. **本地 exe 图标走磁盘缓存，键是 target 路径哈希**（不是 entryId）：`GetLauncherIconCacheFile(target)` = `launcher-icons/<SHA256_hex(UTF16LE(target.ToLowerInvariant()))>.png`。因此用户把条目改指到新 exe 时会自然换缓存文件、不会命中旧图标；同名路径仅大小写变化共享缓存。
 7. **NativeAOT 0 警告** — 所有 DllImport 显式 `CharSet.Unicode` + `SetLastError=true`；不用 `System.Drawing.Common`；Avalonia Bitmap 通过 `new Bitmap(stream)` 构造（AOT 安全）。
 8. **`_pendingLaunch` 是单槽** —— 同一时间只能有一个待完成的启动操作。因为 ParameterInputDialog 是模态的，UI 上不会并发。如果未来改成非模态，需要改成按 entryId 索引的字典。
-9. **`LauncherRunRequested` 签名带 `(id, sel, clip)` 三参数** —— QuickTools 在调事件前自己读剪贴板（UI 线程服务），App 不直接读剪贴板。
+9. **`LauncherRunRequested` 签名带 `(id, sel, clip)` 三参数** —— UI 层在调事件前读剪贴板，App 不直接读剪贴板。**注意 Spotlight 的 `LaunchCurrentAsync` 把 `selection` 写死为 `null`**（注释：Spotlight doesn't capture selection context），所以从 Spotlight 启动时 `{sel}` 展开为空、`{prompt:…}` 不受影响、`{clip}` 用当前剪贴板文本；需要 `{sel}` 的场景要另接传入选区的调用方，不要假设 Spotlight 会自动提供选词。
 10. **HICON → Avalonia Bitmap 转换链** — `SHGetFileInfo` → `GetIconInfo` → 两遍 `GetDIBits`（第一遍填尺寸，第二遍拷像素）→ apply alpha mask（24bpp 时）或 force-opaque（32bpp alpha=0 时）→ `PngEncoder.Encode` → `new Bitmap(MemoryStream)`。**不要试图用 `System.Drawing.Icon.ExtractAssociatedIcon`** —— 它在 NativeAOT TrimMode=full 下会被裁剪。
 
 ## 踩坑记录（实现期）
@@ -215,11 +217,11 @@ App.OnLauncherRunRequested
 
 ## 设计要点
 
-- **完全独立于 QuickTools**：独立窗口、独立全局快捷键（默认 Ctrl+Alt+Space）、独立持久化（`spotlight-trigger.json`）。两窗口可同时存在。
-- **共用同一份启动项数据**：`SelectionRuntime.GetLauncherEntries()` 是单一数据源，App 在 `RefreshSettingsAsync` 里同时推给 QuickTools + Settings + Spotlight 三个消费者。CRUD 任一面操作都同步给所有消费者。
-- **Ivory Jade 主题**：复用 FloatingSurface + PearlCard + Badge + Kicker + Muted classes，不构造新 Brush。布局参考 PowerToys Run / Spotlight（顶部搜索框 + 列表 + 底部 keycap 提示），但配色是亮色瓷器，不做暗色 acrylic。
-- **键盘导航**：↑↓ 移动选中（钳制 0..count-1，不循环），Enter 启动选中项，Ctrl+Enter 跳设置页编辑该项，Esc 关闭。
-- **搜索过滤**：`Contains(name, OrdinalIgnoreCase)`，足够快（启动项通常 <50 条）。空搜索框 = 显示全部。
+- **独立的启动器窗口与热键**：独立窗口（`SpotlightWindow`）、独立全局快捷键（默认 `Ctrl+Alt+Space`，存 `spotlight-trigger.json`）。它与 Ocean Eyes 的 `RegionSelectOverlay` 相互独立（不再存在 `QuickTools` 面板）。
+- **共用同一份启动项数据**：`SelectionRuntime.GetLauncherEntries()` 是单一数据源，推给 `SettingsWindow` 和 `SpotlightWindow` 两个消费者。
+- **Ivory Jade 主题**：亮色瓷器配色，`TransparencyLevelHint="AcrylicBlur"`，`Topmost="True"`，`WindowStartupLocation="CenterScreen"`（默认 `560×480`，宽高读取自 `spotlight-trigger.json`）。
+- **键盘导航**：↑↓ 移动选中（钳制 `0..count-1`，不循环），`Enter` 启动选中项，`Ctrl+Enter` 跳设置页编辑该项，`Esc` 或 `Deactivated` 关闭。
+- **搜索过滤**：走 `PinyinSearchHelper.MatchesQuery(r.Name, query)`（`Core/Clipboard`，**三段匹配：子串包含 → 连续首字母扫描 → 拼音首字母匹配**，不是简单的 `Contains`）。空搜索框 = 显示全部。
 - **鼠标也能用**：列表项 PointerPressed 直接启动（不强制键盘）。
 
 ## 数据流
@@ -229,7 +231,7 @@ App.OnLauncherRunRequested
   └─ WindowsGlobalHotKey 触发 → App.OnSpotlightTriggered
        └─ if (IsVisible) Hide() else Show()    ← toggle 行为
             └─ SpotlightWindow.Show()
-                 ├─ Opened 事件 → SearchInput.Focus() + 清空搜索框
+                 ├─ Opened 事件 → SearchInput.Focus()（确保搜索框聚焦）
                  └─ ReapplyFilter() → _filteredRows = _allRows（空查询 = 全部）
 
 用户输入查询
@@ -244,7 +246,7 @@ App.OnLauncherRunRequested
 
 用户按 Enter
   └─ OnWindowKeyDown → LaunchCurrentAsync()
-       └─ 读剪贴板 → Hide() → LauncherRunRequested(id, null, clip)
+       └─ 读剪贴板（selection 固定为 null）→ Hide() → LauncherRunRequested(id, null, clip)
             └─ App 复用 OnLauncherRunRequested（同一个 runtime 入口）
 
 用户按 Ctrl+Enter
@@ -260,8 +262,8 @@ App.OnLauncherRunRequested
 
 ### Core + Infrastructure
 
-- `src/SelectionAssistant.Core/Input/SpotlightTriggerSettings.cs` — record，字段同 QuickToolsTriggerSettings 但去掉了 MouseChordEnabled。默认 `Ctrl+Alt+Space`。
-- `src/SelectionAssistant.Infrastructure/Configuration/SpotlightTriggerStore.cs` — `LoadIfExists`/`Save`，原子写，照搬 QuickToolsTriggerStore。文件 `spotlight-trigger.json`。
+- `src/SelectionAssistant.Core/Input/SpotlightTriggerSettings.cs` — record（Enabled / 修饰键 / Key / 窗口宽高 `WindowWidth`、`WindowHeight` 等；不含鼠标和弦开关），默认 `Ctrl+Alt+Space`。
+- `src/SelectionAssistant.Infrastructure/Configuration/SpotlightTriggerStore.cs` — `LoadIfExists`/`Save`，原子写 `spotlight-trigger.json`。
 - `ByhApplicationPaths.SpotlightTriggerFile`
 
 ### UI
@@ -271,7 +273,7 @@ App.OnLauncherRunRequested
   - 公开方法：`SetLauncherEntries(entries)` / `UpdateLauncherIcon(id, bitmap)` / `PrepareForShutdown()`
   - 公开事件：`LauncherRunRequested(id, sel, clip)` / `LauncherEditRequested(id)` / `SettingsRequested`
   - 关键私有：`ReapplyFilter` / `MoveSelection` / `ApplySelectionVisual` / `LaunchCurrentAsync` / `LaunchRowAsync`
-- `src/SelectionAssistant.UI/Views/SettingsWindow.axaml(.cs)` — "启动器"分区追加 Spotlight 快捷键卡片（从"常规"移过来，避免两张卡片挤在同一个分区导致底部被裁掉）
+- `src/SelectionAssistant.UI/Views/SettingsWindow.axaml(.cs)` — "启动器"分区内的 Spotlight 快捷键卡片（位于 `LauncherSection`，不在常规页）
   - AXAML 字段：`SpotlightKeyboardShortcutToggle` / `SpotlightCtrlModifierCheckBox` / `SpotlightAltModifierCheckBox` / `SpotlightShiftModifierCheckBox` / `SpotlightWinModifierCheckBox` / `SpotlightShortcutKeyComboBox` / `SpotlightShortcutStatusText`
   - 后端：`SetSpotlightTriggerSettings(settings, status, isError)` + `OnSaveSpotlightTriggerClick` + 事件 `SpotlightTriggerSettingsSaved` + `ShowAndScrollToLauncher()` + `RequestLauncherEdit(id)`
 - `src/SelectionAssistant.UI/Themes/IvoryJade.axaml` — 新增 `Border.SpotlightRow` / `Border.SpotlightRow:pointerover` / `Border.SpotlightRow.Active` / `TextBox.SpotlightSearch` 样式
@@ -280,25 +282,21 @@ App.OnLauncherRunRequested
 
 - `src/SelectionAssistant.App/App.axaml.cs`：
   - 新字段 `_spotlightWindow` / `_spotlightHotKey` / `_spotlightTriggerSettings` / `_spotlightLoadWarning`
-  - `ToQuickToolsShape(SpotlightTriggerSettings)` 适配器 — 把 Spotlight settings 转 QuickTools shape 给 `WindowsGlobalHotKey` 构造（避免改 Platform 层）
-  - `RegisterInitialSpotlightHotKey` + `CreateStartedSpotlightHotKey` + `OnSpotlightTriggered`（toggle）
-  - `OnSpotlightTriggerSettingsSaved`（事务性热切换，照搬 QuickTools 模式）
+  - `ToOceanEyesShape(SpotlightTriggerSettings)` 适配器 — `WindowsGlobalHotKey` 构造函数只接受 `OceanEyesTriggerSettings`（Platform 层共用一个热键实现），App 层用该适配器转换
+  - `RegisterInitialSpotlightHotKey` + `CreateStartedSpotlightHotKey` + `OnSpotlightTriggered`（toggle：可见则 `Hide()`，不可见则 `Show()`）
+  - `OnSpotlightTriggerSettingsSaved`（事务性热切换：注册失败或写盘失败保留旧热键）
   - `OnSpotlightLauncherEditRequested` + `OnSpotlightSettingsRequested`
-  - `RefreshSettingsAsync` / `LoadLauncherIconsAsync` 都把 spotlight 当第三个消费者推
-  - `RequestExit` 里 dispose `_spotlightHotKey` + `_spotlightWindow.PrepareForShutdown()`
+  - 启动项 CRUD 与 `LoadLauncherIconsAsync` 都把 `SpotlightWindow` 当消费者同步推送
+  - 退出路径 dispose `_spotlightHotKey` 并清理 `_spotlightWindow`
 
-## QuickTools toggle 修复（同一批附带）
+## 关键不变量
 
-`App.OnChordTriggered` 加 `if (IsVisible) Hide() else ShowAt()`。这一处同时被 chord 和 QuickTools 全局快捷键调用，所以一次改动修两个路径的 toggle 行为。
-
-## 关键不变量（R32 新增）
-
-1. **Spotlight 和 QuickTools 完全独立** — 独立快捷键、独立窗口、独立生命周期、独立持久化。共用数据但配置解耦。
-2. **快捷键 toggle 只管自己** — `OnChordTriggered` 和 `OnSpotlightTriggered` 都只 toggle 自己的面板，不管另一个。两面板可同时显示（罕见，允许）。
-3. **Ctrl+Enter 在 Spotlight 里 = 编辑当前选中项** — 跳到 SettingsWindow 启动器分区 + 打开该 entry 的编辑窗。
-4. **搜索过滤用 `Contains(..., OrdinalIgnoreCase)`** — 不做 fuzzy/拼音首字母匹配，保持简单。
+1. **Spotlight 与 Ocean Eyes 入口相互独立** — Spotlight 管启动器搜索，Ocean Eyes（`Ctrl+Alt+Q` / chord）直接管框选遮罩 `RegionSelectOverlay`；各自的快捷键配置与 toggle 各管各的（`OnSpotlightTriggered` toggle `SpotlightWindow`，`OnOceanEyesTriggered` toggle `RegionSelectOverlay`）。
+2. **快捷键 toggle 幂等** — 连按两次快捷键第二次关闭自己对应的面板/遮罩。
+3. **Ctrl+Enter 在 Spotlight 里 = 编辑当前选中项** — 触发 `LauncherEditRequested` 跳到 SettingsWindow 启动器分区并打开该 entry 的编辑窗；普通 Enter 启动。
+4. **搜索过滤走 `PinyinSearchHelper.MatchesQuery`** — 与剪贴板历史共用同一套子串/首字母/拼音匹配，不要退回简单 `Contains` 造成拼音搜索倒退。
 5. **↑↓ 越界钳制** — 到顶/到底不循环（避免误操作）。
-6. **`WindowsGlobalHotKey` 接受 QuickToolsTriggerSettings** — Spotlight 在 App 层用 `ToQuickToolsShape` 适配器转换，**不修改 Platform.Windows 层**（保持 Platform 层稳定）。
+6. **`WindowsGlobalHotKey` 构造函数只收 `OceanEyesTriggerSettings`** — Spotlight 在 App 层用 `ToOceanEyesShape` 适配器转换，**不修改 Platform.Windows 层**（保持 Platform 层稳定）。
 7. **`ApplySelectionVisual` 走 ItemsControl.ContainerFromIndex** — 因为用 ItemsControl 而不是 ListBox（参考图样式高度定制，ListBox 默认样式会冲突），需要手动给 container 加/移除 `Active` class。
 
 ## 踩坑记录（R32）

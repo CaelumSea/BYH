@@ -181,8 +181,9 @@ public static class PromptTemplatesStore
         {
             writer.WriteBoolean("thinkingEnabled", true);
         }
-        // Persist shortcut only when set and not the built-in default (so the
-        // common case keeps the file minimal). Null/empty means "no shortcut".
+        // Persist shortcut only when non-blank; null/empty omits the key entirely.
+        // Note: for built-ins, omitting `shortcut` makes FromList restore the
+        // built-in default F/Z/J on next load (cannot persist built-in as unset).
         if (!string.IsNullOrWhiteSpace(current.Shortcut))
         {
             writer.WriteString("shortcut", current.Shortcut);

@@ -1156,8 +1156,9 @@ internal sealed class SelectionRuntime : IDisposable
     /// R40: shows the toolbar at the Ocean Eyes anchor (region's right edge,
     /// top of the box) and arms the Enter key for saving the cached PNG. The
     /// toolbar is the SAME ToolbarWindow used by the selection flow — its
-    /// F/J/Z/R/C/V shortcuts work unchanged once OCR text is fed in via
-    /// <see cref="FeedOceanEyesCapture"/>. Must be called on the UI thread.
+    /// F/Z/J template shortcuts and R/C/S built-in shortcuts work unchanged
+    /// once OCR text is fed in via <see cref="FeedOceanEyesCapture"/> (V paste
+    /// was removed in R41). Must be called on the UI thread.
     /// </summary>
     /// <param name="regionRightX">Right edge of the drawn region (physical px).</param>
     /// <param name="regionTopY">Top edge of the drawn region (physical px).</param>
@@ -1178,7 +1179,7 @@ internal sealed class SelectionRuntime : IDisposable
         _oceanEyesBgra = bgra;
         _oceanEyesRect = (regionX, regionY, regionW, regionH);
         // R41: lazy OCR — do NOT start the OCR task here. It starts on the first
-        // F/J/Z/R/C press via EnsureOceanEyesOcrAsync.
+        // A-Z action/template key press via EnsureOceanEyesOcrAsync (F/Z/J/R/C/S...).
         _oceanEyesOcrTask = null;
         _oceanEyesOcrText = null;
         Volatile.Write(ref _oceanEyesOcrDone, 0);
@@ -2922,8 +2923,10 @@ internal sealed class SelectionRuntime : IDisposable
         // return text from outside the drawn box on apps whose UIA container
         // structure doesn't match the visual layout. OCR is the trustworthy
         // default. Users who want the faster UIA path on simple desktop apps
-        // can enable it via the "UIA 预填框" toggle in settings (the same
-        // toggle controls the prefill box — they're a package deal).
+        // can enable it via the Vision tab's "UI 自动化预填（实验性）" toggle
+        // (VisionCaptureSettings.UiaPrefillEnabled). Note this is SEPARATE from
+        // the General tab's OceanEyesCaptureSettings.UiaAssistEnabled toggle,
+        // which drives the overlay's visual UIA prefill box tracking.
         if (_visionSettings.UiaPrefillEnabled && _visionBackend is not null)
         {
             var region = new Rect(x, y, width, height);

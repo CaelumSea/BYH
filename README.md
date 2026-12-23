@@ -2,7 +2,9 @@
 
 > Context-aware selection assistant. 选词即用，不离开当前上下文。
 >
-> Status: **v0.1.0 + post-release updates (2026-08-15)** · NativeAOT single-binary · Windows 10+ · .NET 10 · [MIT License](#license)
+> Status: **main（v0.2.0 之后的开发版，截至 2026-12-23）** · NativeAOT 构建（单 exe + 3 个原生 dll + 随包 `tools\LibreHardwareMonitor`） · Windows 10+ · .NET 10 · [MIT License](#license)
+>
+> 版本说明：最新公开 GitHub Release 为 [`v0.2.0`](https://github.com/CaelumSea/BYH/releases/tag/v0.2.0)（2026-08-08，只含裸 `BYH.exe`，早于功耗监控与 LHM 随包）；日常现役与内测分发用的是本地 `main` 构建和 `dist/` 内测 zip。csproj 程序集版本号目前仍写 `0.1.0`（未随 tag 上调）。
 
 BYH 在后台常驻，通过全局快捷键直达屏幕上当前选中或框选的内容——**一个工具搞定截图 OCR、即时翻译、剪贴板历史、启动器、提示词模板**，全程不离开当前窗口。
 
@@ -17,6 +19,7 @@ BYH 在后台常驻，通过全局快捷键直达屏幕上当前选中或框选�
 ## 最近更新 · 2026-12-23
 
 - **剪贴板多选支持批量加标签 / 移动到分组**：多选状态下**右键**任意条目即可弹出批量菜单（顶部显示已选数量）——「添加标签…」「移除标签 ›」「移动到… ›」（内置分类纠正仅对文字条目生效；自定义分组 tab 图文通用，含「新建分组并加入选中项…」）以及原有的批量删除。底部多选工具条也加了「加标签」「移动到…」按钮。批量加/改标签后**保持多选状态**可连续操作；除长按外，也可以用 `Ctrl+单击` 勾选条目。
+- **多选下 `Esc` 修复**：修好了「右键菜单关掉后再按 Esc 没反应、只能点 Cancel」的问题（菜单/弹窗关闭后键盘焦点曾滞留在已关闭的菜单上）。现在 `Esc` 严格按层级退出：先关打开的弹窗（删除确认框、加标签框等，多选保留）→ 再退出多选 → 再收起展开行 → 最后隐藏窗口。
 
 ## 最近更新 · 2026-10-31
 
@@ -51,11 +54,11 @@ BYH 在后台常驻，通过全局快捷键直达屏幕上当前选中或框选�
 
 | 能力 | 触发 | 做什么 |
 |---|---|---|
-| 📸 **Ocean Eyes** 区域截图 OCR | `Ctrl+Alt+Q` | 拖框选屏幕区域 → 截图 → OCR 文字识别。截图自动保存到配置目录，可贴图钉在桌面、UIA 辅助自动框选元素、识别结果可翻译/编辑/复制。 |
-| 🚀 **Spotlight 启动器** | `Ctrl+Alt+Space` | 全局快速搜索面板，一键启动配置的应用 / 网页 / 命令。支持自定义图标、URL、启动参数。 |
-| 📋 **剪贴板历史** | `Ctrl+Alt+V` | 本地剪贴板管理弹窗：文本 + 图片、自动分类、手动归类、置顶、标签、自定义分组 tab、后台全文索引、长按 / `Ctrl+单击` 多选（批量删除 / 加标签 / 移动分组）、按月归档。敏感条目（密码类）DPAPI 加密掩码，不会明文展示。 |
-| 🔤 **选词工具栏** | 选中文字自动浮出 | 在任意应用选中文字即弹出工具栏，一键执行翻译 / 总结 / 解释 / 自定义提示词。结果窗口支持多模型同时对比、自定义动作、双语标题。 |
-| 🎛️ **托盘与设置** | 托盘右键 | 统一设置中心（Dashboard / 通用 / 翻译 / 动作 / 视觉 / 启动器 / 剪贴板七页），所有改动即时保存。托盘菜单直达设置、配置目录、截图画廊、**启动 LHM 温度监控**、重启、退出。 |
+| 📸 **Ocean Eyes** 区域截图框选 | `Ctrl+Alt+Q` | 直接进入全屏框选 → 确认后选区右上角弹出 Ocean Eyes 签名工具条（**懒 OCR**：此时尚未识别，按键才触发）。按 `F` 翻译 / `J` 解释 / `Z` 总结 / `R` 自定义指令 / `C` 复制文字（首按任一动作键自动跑一次 OCR）；纯图像操作：`Enter` 按设置保存/复制截图（默认目录 `%USERPROFILE%\Pictures\Ocean Eyes\`）、`T` 贴图钉桌面、`P` 取色、`A` 标注、`G` 截图相册、`Esc` 退出。 |
+| 🚀 **Spotlight 启动器** | `Ctrl+Alt+Space`（可自定义） | 全局搜索面板，一键启动配置的本地应用（`localApp`，可带参数/工作目录）或网页（`webUrl`）。支持子串/首字母/拼音搜索、`{clip}`/`{sel}`/`{prompt:…}` 参数占位符和图标。 |
+| 📋 **剪贴板历史** | `Ctrl+Alt+V` | 本地剪贴板管理弹窗：文本 + 图片、自动分类、手动归类、置顶、标签、自定义分组 tab、后台全文索引、长按 / `Ctrl+单击` 多选（批量删除 / 加标签 / 移动分组）；文本满额被挤出时按月归档（输入关键词可搜到，非按月定时清理），图片不进归档。敏感条目（密码类）DPAPI 加密掩码，不会明文展示。 |
+| 🔤 **选词工具栏** | 选中文字自动浮出 | 在任意应用选中文字即弹出工具栏（NOACTIVATE 不抢焦点）：按钮为翻译 / 解释 / 总结 / Prompt / 复制 / 朗读 + `More` 自定义功能；单键快捷键默认 `F` 翻译、`J` 解释、`Z` 总结（模板可配），内置 `R` Prompt / `C` 复制 / `S` 朗读。结果窗口 `ResultWindow` 支持重跑/自定义动作等。 |
+| 🎛️ **托盘与设置** | 托盘右键 | 统一设置中心（8 页：仪表盘 / 常规 / 动作 / 视觉 / 朗读 / 功耗 / 启动器 / 剪贴板），保存按钮写入对应 JSON 配置。托盘菜单直达设置、配置目录、截图画廊、**启动 LHM 温度监控**、重启、退出。 |
 
 **应用兼容性**：Warp（`warp.exe`）使用专用的 `Ctrl+Shift+C` 选区复制策略；Zed（`zed`，GPUI 渲染）的剪贴板写入同样没有可查询的 Win32 owner。两者都只在各自的明确进程策略下按剪贴板序号变化和稳定文本受控接受，其他应用仍使用严格 owner 校验。
 
@@ -77,14 +80,14 @@ BYH 在后台常驻，通过全局快捷键直达屏幕上当前选中或框选�
 
 ## 配置 LLM provider（翻译 / OCR / 提示词必需）
 
-打开 **设置 → Translation**（翻译服务）：
+LLM Provider 的增删改在 **设置 → 动作（Actions）** 页上半部分（原「翻译服务 Translation」独立页已并入动作页）：
 
 - **Name**：任意标识，如 `siliconflow`
 - **Base URL**：OpenAI 兼容端点，如 `https://api.siliconflow.cn/v1`
 - **API Key**：你的密钥。保存时用 DPAPI 加密落盘到 `%LOCALAPPDATA%\BYH\secrets\`，从不出现在日志或 URL 里
-- **Model**：默认模型 id，如 `gpt-4o-mini`（翻译）或 OCR 多模态模型如 `nex-agi/Nex-N2-Pro`
+- **Model**：默认模型 id（可从 Provider 拉取模型列表再选），如 `gpt-4o-mini`
 
-OCR（Ocean Eyes）用哪个 provider/model 在 **设置 → Vision** 单独配（可和翻译用不同的）。
+OCR（Ocean Eyes）用哪个 provider / 模型在 **设置 → 视觉（Vision）** 页单独配（可选上面已建好的 Provider，也可以和翻译用不同的模型）。
 
 ---
 
@@ -100,16 +103,18 @@ OCR（Ocean Eyes）用哪个 provider/model 在 **设置 → Vision** 单独配�
 | `providers.json` | 翻译/LLM provider 列表。 |
 | `vision.json` | OCR provider / model / prompt 配置。 |
 | `prompt-templates.json` | 工具栏提示词模板（翻译/总结/解释/自定义）。缺失用内置默认。 |
-| `ocean-eyes.json` | Ocean Eyes 触发快捷键 + 鼠标和弦开关。 |
+| `ocean-eyes.json` | Ocean Eyes 触发快捷键 + 鼠标和弦开关（存在旧版 `quick-tools.json` 时自动迁移读取）。 |
 | `ocean-eyes-capture.json` | 截图保存路径 / 自动保存 / 写入剪贴板 / UIA 辅助开关。 |
 | `spotlight-trigger.json` | 启动器面板快捷键 + 窗口尺寸。 |
 | `clipboard-history-trigger.json` | 剪贴板历史弹窗快捷键。 |
 | `clipboard-history-settings.json` | 剪贴板功能开关 / 自动粘贴 / 最大条数 / 图片采集开关 / 最大图片条数（`0` = 不限） / 排除应用 / 敏感掩码。 |
-| `clipboard-history.json` | 剪贴板条目（文本）。schema v5。 |
+| `clipboard-history.json` | 剪贴板条目元数据（文本与图片条目同表，`schemaVersion: 5`；图片像素文件在 `clipboard-images/`）。 |
 | `clipboard-history-tags.json` | 标签 + 条目→标签分配。 |
 | `clipboard-history-icons.json` | 用户导入的图标库（SVG path data）。 |
+| `tts.json` | 朗读（TTS）模型 / 音色等配置。 |
+| `models-cache.json` | 各 Provider 拉取过的模型列表缓存。 |
 | `launcher-entries.json` | 启动器条目（用户添加的 app/URL）。 |
-| `toolbar-shortcuts.json` | 工具栏内置快捷键（默认 R/C/V）。 |
+| `toolbar-shortcuts.json` | 工具栏内置快捷键（默认 `Prompt=R` / `Copy=C` / `Speak=S`；R41 已移除粘贴键 `V`）。 |
 | `capture-policies.json` | 进程级选词捕获策略；内置 Warp 使用 `Ctrl+Shift+C`、微信/公众号使用 `Ctrl+C`、Zed 开启受控 ownerless 接受，划词读取后恢复原剪贴板；只有主动复制才写入历史。其他终端保持 `Ctrl+Insert`。 |
 | `power-monitoring.json` | 功耗监控：LHM Web 端点 / 轮询间隔 / 能耗累计 / 温度告警阈值 / LHM 程序路径（`LhmExePath`）。瞬时数据按分钟追加到 `power-history.jsonl`。 |
 | `clipboard-images/` | 图片剪贴板条目的 PNG。 |
@@ -122,19 +127,22 @@ OCR（Ocean Eyes）用哪个 provider/model 在 **设置 → Vision** 单独配�
 
 ---
 
-## 设置页结构（左侧导航）
+## 设置页结构（左侧导航，共 8 页）
 
-```
-Dashboard     ← 模块/事件/模型路由总览（本地脱敏日志驱动）
-General       ← 语言、显示名（问候语）
-Translation   ← provider 管理 + 测试连通
-Actions       ← 工具栏提示词模板
-Vision        ← OCR provider / model / UIA 辅助
-Launcher      ← 启动器条目
-Clipboard     ← 剪贴板历史所有开关与上限
-```
+默认窗口尺寸 `1320×840`（最小 `1240×720`），左栏固定、右侧当前页独立滚动：
 
-设置改动即时保存到对应 JSON；语言切换需重启生效。
+| 导航按钮（英 / 中） | 内容 |
+|---|---|
+| `Dashboard` / 仪表盘 | 模块/事件/模型路由总览（本地脱敏日志驱动）+ 右侧手机式状态卡 |
+| `General` / 常规 | 语言、显示名、Ocean Eyes 触发键与鼠标和弦、Ocean Eyes 截图保存路径/自动保存/写入剪贴板/UIA 框选辅助 |
+| `Actions` / 动作 | **LLM Provider CRUD（Base URL / Key / 模型拉取 / 测试连通）** + 提示词模板（翻译/总结/解释/自定义） |
+| `Vision` / 视觉 | OCR Provider 与模型选择、OCR Prompt、识别策略、思考开关、UIA 预填（实验性） |
+| `Speak` / 朗读 | MiniMax TTS：API Key（DPAPI）与密钥状态、区域（国内/全球）、语速、中/英/混合音色、试听测试 |
+| `Power` / 功耗 | LHM 轮询开关与端点、轮询间隔、LHM 程序路径（`LhmExePath`）、能耗累计与温度告警阈值、一键启动 LHM |
+| `Launcher` / 启动器 | 启动器条目（应用 / URL / 命令）增删改与图标 |
+| `Clipboard` / 剪贴板 | 剪贴板采集开关、自动粘贴、最大条数、采集图片与最大图片条数（`0` = 不限）、排除应用等 |
+
+各页通过「保存」按钮写入对应 JSON 文件；语言切换需重启生效。Spotlight 与剪贴板弹窗的默认宽高由设置持久化，设置中心本身固定 `1320×840`（可手动调整、不持久化）。
 
 ---
 
@@ -143,18 +151,19 @@ Clipboard     ← 剪贴板历史所有开关与上限
 需要 **.NET 10 SDK**。BYH 是 Windows 专属，完整构建在 Windows 上进行；Core/Providers 是平台无关代码，CI 在 macOS 上验证它们不引入 Win32 依赖。
 
 ```bash
-# 编译检查（Windows）
-dotnet build SelectionAssistant.slnx -c Release
+# 编译检查（Windows，与 CI 一致开 /warnaserror）
+dotnet restore SelectionAssistant.slnx
+dotnet build SelectionAssistant.slnx -c Release --no-restore /warnaserror
 
 # 测试（当前 981 项，含 i18n 三向同步守卫；Windows.IntegrationTests 仅 Windows 可跑）
-dotnet test
+dotnet test SelectionAssistant.slnx -c Release --no-build
 
-# NativeAOT 单文件发布（Windows，生成 BYH.exe，约 28MB）
+# NativeAOT 发布到标准目录（先停掉运行中的 BYH.exe，否则 exe 被锁）
 dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj \
-  -c Release -r win-x64
+  -c Release -r win-x64 -o artifacts/publish/win-x64-nativeuia
 ```
 
-**产物不进 git**——编译产物在 `bin/.../publish/BYH.exe`，直接运行即可。对外分发走 [GitHub Releases](https://github.com/CaelumSea/BYH/releases)，用户从 Releases 页下载现成 exe，不必自己编译。
+**产物不进 git**，形态是「`BYH.exe` + 3 个原生 dll + `tools\LibreHardwareMonitor\`」整目录，不能只拷走单个 exe（详见 [07 构建发布](docs/architecture/07-build-publish-run.md)）。务必带 `-o artifacts/publish/win-x64-nativeuia` 发布：`BYH.cmd`、桌面快捷方式与「重启 BYH」都指向这个路径，不带 `-o` 只会写 `bin/.../publish/`。GitHub Releases 上公开的 `v0.2.0` 只是 8 月的单 exe 旧包；当前内测完整包在本地 `dist/`。
 
 ---
 
@@ -191,20 +200,21 @@ src/
 
 ## 已知限制与下一步
 
-详见 `docs/AUDIT-findings.md` 和 `docs/BACKLOG-roadmap.md`。v0.1.0 之后排期中的硬骨头：
+详见 `docs/AUDIT-findings.md`；`docs/BACKLOG-roadmap.md` 是 R1–R54 的历史路线图与批次日志（多数已完成，不是现役待办表）。当前尚未完成的硬骨头：
 
-- **M1/M2**：`ClipboardHistoryWindow.axaml.cs`（~4000 行）和 `App.axaml.cs`（~2770 行）的 god-class 拆分
+- **M1/M2**：`ClipboardHistoryWindow.axaml.cs`（~4400 行）和 `App.axaml.cs`（~2900 行）的 god-class 拆分
 - **L3**：无障碍 `AutomationProperties.Name` 全层补齐（需屏幕阅读器验证）
-- **M4**：剩余 ~53 处 `[DllImport]` → `[LibraryImport]` 迁移（hook / launcher / icon 高风险核心路径）
+- **M4**：剩余 53 处 `[DllImport]` → `[LibraryImport]` 迁移（hook / launcher / icon 高风险核心路径）
 - **L8**：`IManagedWindow` 公共接口（与 M1/M2 耦合）
 - 安装包 / 代码签名
-- **[REQ-036（已派发，未实现）](docs/architecture/10-multimodal-actions.md)**：让同一多模态 Provider/Model 按输入类型处理纯文本、OCR 和截图直译；保留纯 OCR 和“OCR → 文本动作”回退。
+- **[REQ-036 截图直译 / 统一多模态](docs/architecture/10-multimodal-actions.md)**：`main` 尚未实现；原型代码在本地未推送分支 `feat/REQ-036-screenshot-direct-translate`（3 个独有提交，未同步当前 main，计划保留后续先 rebase/merge main 再继续）。
+- **REQ-027 皮肤运行时切换**：未实现（仅 Ivory Jade 单主题）。
 
 ---
 
 ## 路线图与审查
 
-`docs/architecture/00-architecture-overview.md` 是架构文档索引（选词/窗口/Provider/主题/配置/安全/构建/启动/功耗逐篇对应），`docs/BACKLOG-roadmap.md` 是 R1–R54 路线图待办（含 120 批次演进历史），`docs/AUDIT-findings.md` 是按 P0/P1/P2/P3 分级的全代码库审查清单与修复进度。机器 agent 接续工作时先读根目录 `AGENTS.md`。
+`docs/architecture/00-architecture-overview.md` 是架构文档索引（选词/窗口/Provider/主题/配置/安全/构建/启动器/多模态计划/功耗逐篇对应），`docs/BACKLOG-roadmap.md` 是 R1–R54 历史路线图与批次演进记录，`docs/AUDIT-findings.md` 是按 P0/P1/P2/P3 分级的全代码库审查清单与修复进度。机器 agent 接续工作时先读根目录 `AGENTS.md`。
 
 ---
 

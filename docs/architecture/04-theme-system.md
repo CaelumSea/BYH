@@ -1,8 +1,11 @@
 # BYH Theme System — Architecture Proposal
 
-Status: **active design intent** (REQ-027 landed). Token contract, theme-pack
-schema and the A/B/C/D delivery sequence below are still the design reference
-for any future skin work.
+Status: **design proposal — runtime skin switching NOT implemented.** Only the
+single built-in theme Ivory Jade is live (`08-theme-system.md` is the source of
+truth for current tokens). `REQ-027` runtime switching tasks (`TASK-030–032`:
+multi-theme catalog, `appearance.json` persistence, skin picker/editor) are
+still `pending`; there is no theme catalog or `appearance.json` in code today.
+The token contract and A/B/C/D sequence below are reference only.
 Product term: Skin
 Engineering term: Theme
 

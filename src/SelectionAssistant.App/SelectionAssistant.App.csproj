@@ -30,6 +30,11 @@
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <FileVersion>0.1.0.0</FileVersion>
     <InformationalVersion>0.1.0</InformationalVersion>
+    <!-- NativeAOT ILCompiler 跟随 RuntimeFrameworkVersion 解析：SDK 10.0.302 默认给
+         10.0.10，而 ILCompiler <10.0.14 命中 Brotli CVE-2026-111497（GHSA-p3jp-9v83-76w9），
+         导致 CI 的 /warnaserror 直接报 NU1903 失败（2026-11-03 披露）。钉到 10.0.14+
+         已修复版本；升 .NET SDK/运行时补丁版时同步上调此值。 -->
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
   </PropertyGroup>
 
   <ItemGroup>

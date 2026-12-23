@@ -1,6 +1,7 @@
 # 05 · 配置持久化
 
 > **改 providers.json / prompt-templates.json / 密钥存储 / 原子写前先读本文件。**
+> 全量配置文件清单（含剪贴板、功耗、TTS、快捷键触发器等）以 [`README.md` 配置文件清单](../../README.md#配置文件清单) 与 `ByhApplicationPaths.cs` 为准。
 
 ---
 
@@ -13,22 +14,15 @@
 | 文件 | 职责 |
 |---|---|
 | `Infrastructure/Configuration/ByhApplicationPaths.cs` | 用户数据路径（%LOCALAPPDATA%\BYH） |
-| `Infrastructure/Configuration/ProviderConfiguration.cs` | providers.json 数据模型 + Loader |
-| `Infrastructure/Configuration/ProviderConfigurationLoader.cs` | 加载（schemaVersion/大小/数量校验） |
+| `Infrastructure/Configuration/ProviderConfiguration.cs` | `providers.json` 数据模型 + 同文件内 `ProviderConfigurationLoader`（schemaVersion/大小/数量校验） |
 | `Infrastructure/Configuration/PromptTemplatesStore.cs` | prompt-templates.json 加载/保存 |
-| `Infrastructure/Configuration/CapturePolicyConfigurationLoader.cs` | capture-policies.json 加载 |
+| `Infrastructure/Capture/CapturePolicyConfigurationLoader.cs` | 用户自定义 `capture-policies.json` 加载（注意在 `Capture/` 子目录，不在 `Configuration/`） |
+| `Platform.Windows/Capture/WindowsDefaultCapturePolicies.cs` | 内置进程规则（终端 `CtrlInsertOnly`、Warp `CtrlShiftCOnly`+ownerless、Zed 默认复制+ownerless+抑制 8、微信 `Weixin`/`WeChatAppEx` `CtrlCOnly`、PDF 稳定 150ms），用户 `capture-policies.json` 规则后叠加 |
 | `Platform.Windows/Secrets/DpapiSecretStore.cs` | DPAPI 密钥存储（CurrentUser scope） |
 
 ## 用户数据位置
 
-```
-%LOCALAPPDATA%\BYH\
-  ├── providers.json              ← Provider 配置（密钥只存 secret:// 引用）
-  ├── prompt-templates.json       ← 自定义功能（翻译/总结/解释 + 自定义）
-  ├── capture-policies.json       ← 进程取词策略
-  ├── secrets\*.bin               ← DPAPI 加密密钥
-  └── logs\BYH.log                ← 运行日志
-```
+所有 JSON 配置都在 `%LOCALAPPDATA%\BYH\` 根目录下（不在 exe 同目录），密钥在 `secrets\*.bin`（DPAPI CurrentUser），日志在 `logs\BYH.log`。完整文件名 → 用途表只维护在 [`README.md#配置文件清单`](../../README.md#配置文件清单)，这里不复制一份避免漂移。
 
 ## 原子写入模式（所有配置统一）
 
@@ -40,18 +34,17 @@ using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, 
     // ... 手写 JSON ...
     writer.Flush();
 }
-if (File.Exists(path)) File.Delete(path);
-File.Move(tempPath, path);  // 原子移动
+File.Move(tempPath, path, overwrite: true);  // 覆盖式原子替换（不先 Delete 目标）
 ```
 
-- 失败时清理 temp 文件。
-- 异常包装成 `ProviderConfigurationException`（统一错误类型）。
+- 先写同目录 `.tmp` 再 `File.Move(..., overwrite: true)`——不要先 `File.Delete(path)`（删后移之间崩溃会丢旧配置）。
+- 失败时清理 temp 文件；IO/解析异常按各 Store 约定包装（如 `ProviderConfigurationException`）。
 - schemaVersion 校验（防未来不兼容）。
 - 大小上限（providers/prompt-templates 64KB）+ 数量上限。
 
 ## JSON 手写（AOT 安全）
 
-**绝不用 `JsonSerializer.Serialize<T>`**（反射，破坏 NativeAOT TrimMode=full）。统一用 `Utf8JsonWriter` 手写每个字段。读取用 `JsonDocument.Parse` + 手动 `TryGetProperty`。
+**绝不用 `JsonSerializer.Serialize<T>` / 反射 `Deserialize<T>`**（破坏 NativeAOT `TrimMode=full`）。写入统一用 `Utf8JsonWriter` 手写字段；读取用 `Utf8JsonReader` 或 `JsonDocument.Parse` + `TryGetProperty`（两者都不走反射，按所在文件既有风格保持一致）。
 
 ## 不变量 / 踩坑
 

@@ -1,7 +1,18 @@
-# 10 · 统一多模态动作（计划）
+# 10 · 统一多模态动作（计划 + 未合入分支原型）
 
-> **状态：已派发，未实现（2026-08-02）。**
-> 对应本机 reqbase `REQ-036` / `TASK-053–055`。本文是可跟踪、可交接的仓库内架构计划，不表示功能已可用。
+> **截至 2026-12-23 的状态：计划已合入 `main`，`main` 代码未实现；原型代码在未推送的本地分支 `feat/REQ-036-screenshot-direct-translate` 上。**
+> 对应本机 reqbase `REQ-036` / `TASK-053–055`（reqbase 文件不入 git；本地状态仍写 `dispatched` / `pending`）。本文是可跟踪、可交接的仓库内计划与分支索引；**当前运行的 `main` 实例没有截图直译功能**。
+
+## 分支现状（接手前必看）
+
+- **分叉点**：`6f935b8`（`2026-08-02`，计划文档 merge 进 `main`）。
+- **分支 `feat/REQ-036-screenshot-direct-translate`** 有 3 个 `main` 上无等价补丁的独有提交（`git cherry` 全为 `+`）：
+  1. `97d4347` `feat(REQ-036): screenshot-direct translate via multimodal model` —— 核心原型：扩展 `ITranslationProvider` / `OpenAiCompatibleStreamingProvider` 支持图像请求，新增 `DirectTranslateResponseParser`、`VisionCaptureSettings` 直译开关、`ResultWindow` 原文/译文展示、`SettingsWindow` 入口，带约 400 行新增单测（合计 22 文件，+1101/−26 行）。
+  2. `0f5b755` `fix(vision): refresh model list when switching provider` —— 切换视觉 Provider 时刷新模型列表。
+  3. `641b438` `fix(REQ-036): non-streaming HTTP for image requests (mmx/M3 500 workaround)` —— 图像请求改走非流式 HTTP，绕开 MiniMax M3 流式 500。
+- **与 `main` 的距离**：相对当前 `main` 已落后 **60+ 个提交**（`main` 侧 63 个独有提交），未推送 `origin`（远端无此分支）。
+- **用户已拍板的处理方式**：分支先**不推送、不删除、不合并**；后续继续做该功能时，**先把分支同步到最新 `main`**（解决 `ResultWindow` / `SettingsWindow` / `ITranslationProvider` 等处的冲突并跑全量测试与 NativeAOT），再继续完成剩余验收。
+- 下文「目标选路 / 产品合同 / 验收证据」是计划目标，不是 `main` 当前行为。
 
 ---
 
@@ -11,7 +22,7 @@
 
 “统一”是配置和执行能力的复用，不是将所有请求都变成图像请求。
 
-## 当前链路
+## `main` 当前链路
 
 ```text
 截图

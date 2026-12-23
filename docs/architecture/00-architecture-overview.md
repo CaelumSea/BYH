@@ -1,7 +1,7 @@
 # BYH 架构总览
 
 > **这是改任何模块前的第一站。** 本文件给出全局架构图、模块速查表、"改 X 先看 Y"的导航。
-> 各模块详细文档在同目录的 `01-` ~ `08-` 文件里。
+> 各模块详细文档在同目录的 `01-` ~ `11-` 文件里（另有 `04-theme-system.md` 主题架构提案）。
 
 ---
 
@@ -14,8 +14,8 @@
 ## 项目分层（7 个项目）
 
 ```
-SelectionAssistant.App              ← 组合根 + 生命周期 + 五窗口接线
-  ├── SelectionAssistant.UI          ← Avalonia 窗口 + ViewModel（无业务逻辑）
+SelectionAssistant.App              ← 组合根 + 生命周期 + 常驻窗口/托盘/热键接线
+  ├── SelectionAssistant.UI          ← Avalonia 窗口与视图（无业务逻辑）
   ├── SelectionAssistant.Core         ← 领域模型 + 选词会话 + 翻译契约（纯逻辑，无 Win32）
   ├── SelectionAssistant.Infrastructure ← 持久化（JSON 配置/密钥/原子写）
   ├── SelectionAssistant.Providers    ← OpenAI 兼容流式 Provider + SSE 解析
@@ -34,27 +34,35 @@ SelectionAssistant.App              ← 组合根 + 生命周期 + 五窗口接�
 | 选词不灵 / 鼠标钩子 / 手势判定 / 取词失败 | `01-selection-capture.md` |
 | 工具条/面板/弹窗的显示、定位、失焦、拖拽、chord 触发 | `02-windowing.md` |
 | Provider 配置 / 翻译流式 / SSE / 热切换 / 联网失败 | `03-translation-provider.md` |
-| 统一多模态模型 / 截图直译 / Vision Action | `10-multimodal-actions.md`（计划，未实现） |
+| 统一多模态模型 / 截图直译 / Vision Action | `10-multimodal-actions.md`（计划 + 本地未合入分支原型状态） |
 | 提示词预设 / 自定义功能（增删改）/ 翻译总结解释 | `04-prompt-templates.md` |
+| 启动器条目 / 占位符参数 / Spotlight 启动器 | `09-launcher.md` |
 | providers.json / prompt-templates.json / 密钥存储 / 原子写 | `05-configuration-persistence.md` |
 | 安全规则（密钥/重定向/钩子不吞事件/NativeAOT） | `06-security-invariants.md` |
 | 构建命令 / 发布 / 启动 / 探针 / 单实例锁 | `07-build-publish-run.md` |
-| 主题色 / 控件状态 / 卡片材料 / 窗口视觉 | `08-theme-system.md` |
+| 主题色 / 控件状态 / 卡片材料 / 窗口视觉（现役 Token） | `08-theme-system.md`（设计提案背景见 `04-theme-system.md`） |
 | 功耗/温度显示 / LHM 轮询 / 能量积分 / 一键启动 LHM | `11-power-monitoring.md` |
 
 ---
 
-## 七窗口职责（详见 `02-windowing.md`）
+## 窗口职责（详见 `02-windowing.md`）
 
-| 窗口 | 触发方式 | 职责 | 抢焦点？ |
+**已退役**：`QuickToolsWindow` 面板在 R40 已删除。现在 `Ctrl+Alt+Q`（及可选左右键 chord）直接打开全屏 `RegionSelectOverlay`。
+
+**App 常驻持有的 8 个窗口/遮罩字段**（`App.axaml.cs` 字段，Show/Hide 复用）：
+
+| 实例字段 / 类型 | 触发方式 | 职责 | 焦点行为 |
 |---|---|---|---|
-| `ToolbarWindow` | 划词（拖选松开） | 窄条：翻译/解释/总结/Prompt/复制/粘贴 | 否（WS_EX_NOACTIVATE） |
-| `QuickToolsWindow` | 键盘快捷键（默认 Ctrl+Alt+Q，可配）或左右键同按（chord，默认关，可在设置页开启） | 浮层面板：动态功能按钮 + 自定义指令 + 复制/粘贴/管理功能 + 画框 OCR + OCR 结果 | Topmost，失焦隐藏 |
-| `PromptWindow` | 工具条"Prompt" | 输入任意指令对选中文本执行 | Topmost |
-| `PromptTemplateEditWindow` | 设置页新增/编辑功能 | 编辑功能名称、提示词和思考开关 | Topmost |
-| `ResultWindow` | 翻译/动作完成 | 流式显示结果 + 重试/关闭 | 否 |
-| `SettingsWindow` | 托盘菜单/管理功能 | Provider CRUD + 自定义功能 CRUD + 进程策略 | 否 |
-| `RegionSelectOverlay` | QuickTools 的画框 OCR | 全屏遮罩、绘制/移动/缩放选区、确认/取消 | Topmost |
+| `_toolbarWindow`（`ToolbarWindow`） | 划词选中；Ocean Eyes 框选确认 | 划词模式：翻译/解释/总结/Prompt/复制/朗读 + `More` 自定义菜单；Ocean Eyes 模式：签名提示（懒 OCR 按键触发） | **否**（`NoActivateWindowHost` / `WS_EX_NOACTIVATE`） |
+| `_regionOverlay`（`RegionSelectOverlay`） | `Ctrl+Alt+Q`（或 chord，默认关） | 全屏框选、移动/缩放手柄、UIA 框选辅助（可选）、确认后锁定态保活 | Topmost 全屏 |
+| `_resultWindow`（`ResultWindow`） | 翻译/动作完成 | 流式结果 + 重跑 + C 复制关闭 | `Topmost=true` + `Activate()`（焦点给复制按钮）；400ms grace 后非 busy 失焦自动隐藏 |
+| `_settingsWindow`（`SettingsWindow`） | 托盘菜单 / 启动参数 `--open-settings` | 8 页设置中心（Dashboard / 常规 / 动作 / 视觉 / 朗读 / 功耗 / 启动器 / 剪贴板） | 手动关闭（关窗转隐藏复用） |
+| `_promptWindow`（`PromptWindow`） | 工具条 Prompt 按钮 / `R` | 输入任意指令对选中文字执行 | Topmost，手动关闭（关窗转隐藏） |
+| `_ocrTextWindow`（`OcrTextWindow`） | 工具条 OCR 文本入口（Q 快捷键链路） | 可编辑 OCR 文本 + C 复制关闭 / Esc | Topmost，手动关闭（关窗转隐藏） |
+| `_spotlightWindow`（`SpotlightWindow`） | 启动器快捷键（默认 `Ctrl+Alt+Space`，用户可改） | 启动器搜索面板（拼音三段匹配，`Ctrl+Enter` 编辑，`Enter` 启动） | Topmost，`Deactivated` 立即隐藏 |
+| `_clipboardHistoryWindow`（`ClipboardHistoryWindow`） | 剪贴板历史快捷键（默认 `Ctrl+Alt+V`） | 剪贴板历史（文本+图片、标签、分组、多选批量） | Topmost，`Deactivated` 立即隐藏并退出多选 |
+
+**按需创建/多开的其他窗口**：`GalleryWindow`（截图相册，托盘菜单或 Ocean Eyes 内 `G`）、`PinnedScreenshotWindow`（桌面贴图，可多开；双击或右键关闭，Esc 不关）、`PromptTemplateEditWindow` / `LauncherEntryEditWindow`（设置页编辑弹窗）、`InstalledAppsScanDialog`（扫描已装软件）、`ParameterInputDialog`（`{prompt:…}` 参数收集）、`ColorPickerLoupe`（Ocean Eyes `P` 取色放大镜）。
 
 ---
 
@@ -75,7 +83,8 @@ SelectionAssistant.App              ← 组合根 + 生命周期 + 五窗口接�
     → SSE 解析 → 每个 chunk generation 守卫 → ResultWindow（UI）
 ```
 
-**QuickTools 链路**：键盘快捷键（默认 Ctrl+Alt+Q）→ 注册热键回调 → Dispatcher → QuickToolsWindow.ShowAt → 动态功能按钮。**chord 链路**（默认关）：左右键同按 → ChordDetector → ChordTriggered → Dispatcher → QuickToolsWindow.ShowAt。
+**Ocean Eyes 链路**（`QuickToolsWindow` 退役后的现役版）：
+`Ctrl+Alt+Q`（或可选 chord → `ChordTriggered`）→ `OnOceanEyesTriggered`（已可见则取消，否则 `EnterOceanEyesAt`）→ 延后一帧开 `RegionSelectOverlay`（可选 UIA 框选辅助）→ 确认触发 `OnRegionSelected`（CAS 防重入）→ overlay `HideForCapture()`（Win32 同步移出屏幕）+ 等合成器稳定 → `CaptureAsPngAndBgra` → `RestoreAfterCapture` → `SelectionRuntime.ShowToolbarForOceanEyes` 在选区右上角显示签名工具条并缓存 PNG → 用户按 `Enter`/`T`/`P`/`A`/`G` 直接做图像操作，或按 `F`/`J`/`Z`/`R`/`C`/自定义模板键触发懒 OCR（`EnsureOceanEyesOcrAsync` → `FeedOceanEyesCapture` → 重新派发该键走正常动作链）。详见 `01-selection-capture.md`。
 
 **主题链路**：`App.axaml` → `FluentTheme` → `UI/Themes/IvoryJade.axaml` → Views 通过 `DynamicResource` + 语义 Classes 消费。主题规则和不变量见 `08-theme-system.md`。
 
@@ -83,7 +92,7 @@ SelectionAssistant.App              ← 组合根 + 生命周期 + 五窗口接�
 
 当前为两条独立请求链：`OpenAiCompatibleVisionOcrClient` 负责“图片 → 文本”，`OpenAiCompatibleStreamingProvider` 负责“文本 → 翻译/解释/总结”。把两处配成同一模型只是配置复用，不会自动合并成一次请求。
 
-`REQ-036` 已派发、尚未实现：新增能力感知的多模态请求契约，让 Ocean Eyes 可在一次图像请求中直接翻译，但普通划词仍发纯文本，纯 OCR 和两段式回退继续保留。公开架构计划见 `10-multimodal-actions.md`。
+`REQ-036`（统一多模态与截图直译）：计划已合入 `main`，但 `main` 代码仍是 OCR → 文本的两段式链路；原型实现在本地未推送分支 `feat/REQ-036-screenshot-direct-translate`（未同步当前 `main`，暂不合并）。分支详情与目标设计见 `10-multimodal-actions.md`。
 
 ---
 

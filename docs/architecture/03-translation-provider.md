@@ -20,7 +20,7 @@ OpenAI 兼容的流式翻译 Provider，支持多厂商增删改 + 热切换；S
 | `Providers/OpenAiCompatibleModelsClient.cs` | `GET {BaseUrl}/models` 模型目录拉取（设置页 "Refresh Models"）；`JsonDocument` 解析兼容 `{data:[]}` 与裸数组；AOT 安全 |
 | `Providers/OpenAiCompatibleProviderOptions.cs` | Provider 配置项（BaseUrl/Model/ChatPath/Timeout/MaxChars） |
 | `Providers/Sse/` | SSE 解析器（7 种 case，25 单测） |
-| `Providers/MyMemoryTranslationProvider.cs` | 无密钥测试回退 |
+| `Infrastructure/Translation/MyMemoryTranslationProvider.cs` | 无密钥 MyMemory 一次性翻译回退（非流式 `ITranslationProvider`，不在 `Providers/` 目录） |
 | `Infrastructure/Configuration/ProviderConfiguration.cs` | providers.json 数据模型 + 加载/保存 |
 | `Infrastructure/Configuration/ModelsCacheStore.cs` | models-cache.json（按 provider 缓存 `/models` 拉取结果 + UTC 时间戳）；原子写；AOT 安全手写 Utf8JsonWriter |
 

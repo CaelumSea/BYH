@@ -14,15 +14,15 @@
 | 文件 | 职责 |
 |---|---|
 | `Platform.Windows/Hooks/LowLevelMouseHook.cs` | WH_MOUSE_LL 全局钩子；原生线程消息泵；始终放行（CallNextHookEx） |
-| `Platform.Abstractions/MouseEventData.cs` | 平台无关鼠标事件（坐标/类型/时间戳/是否注入） |
-| `Core/Selection/ChordDetector.cs` | 左右键同按（chord）判定；400→600ms 时间窗口；触发后等双键释放才重置 |
-| `Core/Selection/SelectionGestureClassifier.cs` | 轴式拖拽/双击判定（SM_CXDRAG/SM_CYDRAG 矩形指标） |
+| `Platform.Abstractions/IMouseHook.cs` | 鼠标钩子接口及同文件内的 `MouseEventData` record（坐标/类型/时间戳等） |
+| `Core/Selection/ChordDetector.cs` | 左右键同按（chord）判定；触发后等双键释放才重置 |
+| `Core/Selection/SystemMetricGestureClassifier.cs` | `IGestureClassifier` 实现：轴式拖拽判定（基于 `ISystemMetrics` 的系统拖拽矩形指标） |
 | `Core/Selection/SelectionSessionManager.cs` | 取词会话生命周期；并发安全；75ms 防闪烁；过期会话 generation 守卫 |
 | `Platform.Windows/Capture/WindowsSelectionTextCapture.cs` | UIA TextPattern2→TextPattern 取词 + 按进程策略选择剪贴板回退 |
 | `Platform.Windows/Capture/Win32ClipboardCapture.cs` | 监听剪贴板序号、注入复制键、校验来源并恢复原剪贴板 |
 | `Platform.Windows/Capture/SendInputHelper.cs` | 注入 Ctrl+Insert / Ctrl+C / Warp 的 Ctrl+Shift+C（以及 Ctrl+V）到源应用 |
 | `Platform.Windows/Capture/WindowsDefaultCapturePolicies.cs` | 内置终端 / PDF / Warp / 微信 / Zed 的进程匹配策略 |
-| `Core/Capture/IProcessCapturePolicyProvider.cs` | 进程策略（终端只注入 Ctrl+Insert；高完整性降级） |
+| `Core/Capture/ProcessCapturePolicyProvider.cs` | 内含接口 `IProcessCapturePolicyProvider` 与实现 `ProcessCapturePolicyProvider`（终端只注入 Ctrl+Insert、Warp Ctrl+Shift+C、微信 Ctrl+C、Zed ownerless；高完整性降级） |
 | `App/SelectionRuntime.cs` | 组合根；`OnMouseEvent` 分发（chord 优先 → dismiss → 手势 → 取词） |
 
 ## 数据流
@@ -40,7 +40,7 @@ WH_MOUSE_LL 钩子（原生线程 HookCallback）
             ├── Task.Delay(75ms) 防闪烁
             ├── ShowToolbar（Dispatcher 切 UI 线程）
             ├── 等 UIA 取词完成 → SetCaptureResult（generation 守卫）
-            └── _lastCapturedText = 取到的文本（供 QuickTools 快捷键/chord 复用）
+            └── 取到的文本写入会话缓存（供工具条可见期间的快捷键动作复用）
 ```
 
 ### 剪贴板回退的进程策略
@@ -102,8 +102,8 @@ Zed 的 GPUI 渲染面**接受注入键盘**（`Ctrl+Insert` / `Ctrl+C` 都能�
 - **钩子始终放行**：CallNextHookEx 永远调用，否则源应用右键菜单失效。
 - **取词立即启动**，不等 75ms（防闪烁延迟与取词并发）。
 - **generation 守卫**：每次 UI 写入检查 session id；热切换/新会话后旧 chunk 被丢弃。
-- **chord up 事件必须到达检测器**才能重置——若 UI 线程被阻塞（如旧的 Activate 重入循环），up 事件虽到但面板不更新。详见 `02-windowing.md` 的 QuickTools grace window 踩坑。
-- `_lastCapturedText` 供 QuickTools 触发流程复用；若 BYH 会话没取到词，`GetLastCapturedText` 回退到剪贴板读取。
+- **chord up 事件必须到达检测器**才能重置——UI 线程卡死会影响 chord 状态复位；左右键 chord 默认关闭（`ocean-eyes.json` 的 `MouseChordEnabled`），开启后与全局快捷键走同一个 `OnOceanEyesTriggered`。
+- 工具条动作快捷键的回退文本来自 `GetLastCapturedText`；若当前会话没取到词，会回退读取剪贴板文本——因此 `OnToolbarKeyPressed` 只在 `_toolbarVisible == true` 时分发 A–Z 动作键，避免不可见时误触翻译。
 
 ## 改动检查清单
 
@@ -115,38 +115,63 @@ Zed 的 GPUI 渲染面**接受注入键盘**（`Ctrl+Insert` / `Ctrl+C` 都能�
 
 ---
 
-## R24 视觉取词（已实现，R25 后默认由全局快捷键进入画框模式）
+## R24 / R40+ Ocean Eyes 视觉框选（现役链路：全局快捷键直达画框 + 懒 OCR）
 
-> 轨道 A（UIA 强化）保留；轨道 B① 改为 **全局快捷键（默认 Ctrl+Alt+Q）→ QuickTools → 画框 → OCR**（用户控制区域），不再在划词里自动截图。左右键 chord 默认关闭，仅作可选兼容入口。
+> 视觉 OCR 从划词路径**完全移除**（划词只走 UIA → 剪贴板回退，空文本不出工具条）。
+> **R40 起 `QuickToolsWindow` 面板已删除**：`Ctrl+Alt+Q`（及可选 chord）不再弹中转面板，而是直接进入全屏 `RegionSelectOverlay`。
+> **R41 起懒 OCR**：框选确认后**不会自动调 OCR**，先在选区右上角弹出签名工具条，等用户按下动作键才跑一次 OCR。
 
-### 设计演进（重要）
-- **初版**：划词 phase 1 空时自动截图一大块 → OCR。问题：用户控不了区域，经常截错。
-- **现版**：视觉 OCR 从划词路径**完全移除**，改成显式触发：`全局快捷键（默认 Ctrl+Alt+Q；chord 可选）→ QuickTools 面板 → 点"📐 画框识别文字"→ 全屏遮罩画框/调整 → 回车确认 → OCR → 文字进剪贴板 + 弹回 QuickTools`。
-
-### 划词路径（现在的全部）
+### 划词路径（纯文本）
 ```
-UIA(TextPattern→选区→DocumentRange→Value) → 剪贴板(Ctrl+Insert/Ctrl+C)
-有文本 → 出工具条（快路径）
-无文本 → 不显示（R20 守卫，无自动 OCR）
+UIA(TextPattern→选区→DocumentRange→Value) → 剪贴板(Ctrl+Insert/Ctrl+C 或进程策略 Ctrl+Shift+C / Ctrl+C)
+有文本 → 出 ToolbarWindow（快路径）
+无文本 → 不显示（无自动 OCR）
 ```
 
-### QuickTools 画框 OCR 流程（R25 当前版）
+### Ocean Eyes 现役流程（`App.axaml.cs` + `SelectionRuntime.cs`）
 ```
-全局快捷键（默认 Ctrl+Alt+Q；chord 可选）→ QuickTools 面板
-  └─ 点"📐 画框识别文字" → 记触发坐标 → 关 QuickTools → 开 RegionSelectOverlay
-     ├─ 默认（UiaPrefillEnabled=false）：直接 free-draw，用户手动画框
-     └─ 可选（UiaPrefillEnabled=true）：UIA 预填框跟随鼠标（MarkInvisibleToUia 让 UIA 跳过 overlay）
-        一旦 PointerPressed（画/移/调）→ 锁存 _userTouchedRect，停止跟随
-     空白拖拽=重画 / 拖矩形内=移动 / 拖手柄=调边角 / 双击或回车=确认 / ESC=取消
-  确认 → overlay Hide() → WaitForCompositorSettle(3帧+150ms) → CaptureAndRecognizeRegionAsync(物理像素框, 10s超时)
-       ├─ 默认：直接 OCR（框内即所得）
-       └─ 可选（UiaPrefillEnabled=true）：先 UIA GetTextsInRegion 扫框内文字 → 空才 OCR
-       → ScreenRegionCapture 截图 → OpenAiCompatibleVisionOcrClient OCR（CleanOcrText 去 <think>，按需 enable_thinking:false）
-       → QuickTools.ShowOcrResult（文字进剪贴板 + 弹回面板，翻译/解释/复制直接可用）
+触发：全局热键 Ctrl+Alt+Q（默认，可配）或可选左右键 chord
+  → App.OnOceanEyesTriggered：overlay 已可见则 Cancel()（toggle），否则 EnterOceanEyesAt(x,y)
+  → EnterOceanEyesAt：用 zero-interval DispatcherTimer 延后一帧再开 RegionSelectOverlay
+     （先让前一个浮层从合成器消失，避免 UIA ElementFromPoint 命中 BYH 自己）
+     ├─ overlay 框选辅助开关：ocean-eyes-capture.json 的 uiaAssistEnabled（设置→常规页 OceanEyesUiaAssistToggle，默认开）
+     │   开启且前台非 BYH 自身时：EnableLiveTracking 实时 UIA 框跟随光标；用户一按下画/移/调即 _userTouchedRect 锁存停跟
+     └─ 框选操作：空白拖拽=画框 / 拖框内=移动 / 拖 8 手柄=调整 / Enter 或双击=确认 / Esc=取消 / 确认后右键=重画(Redraw)
+  确认 → App.OnRegionSelected(x,y,w,h)（物理像素；CAS _oceanEyesCaptureInProgress 防重入）
+       → RunOceanEyesCaptureAsync：
+         1) _regionOverlay.HideForCapture()：Win32 SetWindowPos 同步把 overlay 移到屏幕外（不能用 Hide()，见 02 踩坑）
+         2) await WaitForCompositorSettleAsync()（3 次 Background yield + 150ms）
+         3) ScreenRegionCapture.CaptureAsPngAndBgra(x,y,w,h) 拿干净 PNG + 原始 BGRA（BGRA 供标注烧录，绕开 CopyPixels stride bug）
+         4) _regionOverlay.RestoreAfterCapture() 恢复锁定态选框
+       → SelectionRuntime.ShowToolbarForOceanEyes(...)：
+         - 缓存 _oceanEyesPng / _oceanEyesBgra / _oceanEyesRect，重置保存门 _oceanEyesSaveRequested=0 与 OCR 缓存
+         - ToolbarWindow 进 OceanEyes 签名模式（隐藏常规按钮，显示 "未识别 · 按 F/J/Z/R/C/G 开始"），ClampAnchor 放选区右上角（NOACTIVATE）
+         - 开启低层键盘钩子的工具条键分发，【不启动 OCR】
 ```
+
+#### 签名工具条下的按键（`OnToolbarKeyPressed`，仅 `_oceanEyesActive` 时生效）
+
+| 按键 | 作用 | 是否触发懒 OCR |
+|---|---|---|
+| `Enter` | `RequestOceanEyesSave()`：按常规页设置决定是否存盘（`autoSaveEnabled`）和是否复制图片到剪贴板（`copyToClipboardEnabled`），随后结束会话 | 否 |
+| `T` | 把当前 PNG 贴成桌面置顶贴图（`PinnedScreenshotWindow`），随后结束会话；贴图用**双击或右键**关闭（R97 起 Esc 不关贴图） | 否 |
+| `P` | 开关取色放大镜（`ColorPickerLoupe`） | 否 |
+| `A` | 进入/退出标注模式；标注内 `0`–`5` 切工具（序号/矩形/椭圆/箭头/画笔/高亮），`Ctrl+Z` 撤销，`Esc` 只退出标注模式 | 否 |
+| `G` | 打开截图相册（`GalleryWindow`），不关当前 Ocean Eyes 会话 | 否 |
+| `F` / `Z` / `J` | 默认模板快捷键：翻译（Fānyì）/ 总结（Zǒngjié）/ 解释（Jiěshì）；**用户可在设置里改绑其他字母或改到其他模板** | **是** |
+| `R` / `C` / `S` | 内置回退：Prompt 输入 / 复制文字 / 朗读（仅在无模板占用该键时生效） | **是**（`S` 同理） |
+| 其他自定义模板 `Shortcut` 字母 | 执行对应自定义提示词 | **是** |
+| `Esc` | 退出整个 Ocean Eyes 会话并清缓存（先退标注，再退会话）；按住修饰键的组合键（如 `Ctrl+C`）一律放行给源应用 | 否 |
+
+**懒 OCR 执行**（`EnsureOceanEyesOcrAsync`，每个选区最多跑一次 `Task` 并缓存结果）：
+- 首次动作键被吞掉记下 `pendingKey`，后台跑 `CaptureAndRecognizeRegionAsync(rect)`（`vision.json` 的 `enabled` 为 false 直接返回 null）：
+  - 默认 `uiaPrefillEnabled=false`：直接 `OpenAiCompatibleVisionOcrClient` 走多模态 OCR。
+  - 若 `vision.json` 的 `uiaPrefillEnabled=true`（设置→视觉页 `VisionUiaPrefillToggle`）：先 UIA `GetTextsInRegion` 扫框内文字，非空直接返回（更快），为空再回退模型 OCR。
+- 成功后 `FeedOceanEyesCapture` 在 UI 线程调 `ToolbarWindow.SetCaptureResult`（恢复常规按钮）+ `SeedLastCapturedText`，再 `DispatchToolbarActionKey(pendingKey)` 重新执行原按键动作；期间用户按 Esc 取消了会话则丢弃结果。
+- OCR 失败：签名工具条状态改为「识别失败」，用户可 Esc 或右键重画；不抛异常崩后台。
 
 **Enter 保存可靠性（REQ-040，2026-08-07）**：确认选区后 `RegionSelectOverlay` 会继续保持焦点，
-而 QuickTools 是 no-activate 窗口；在焦点/激活切换瞬间，Enter 可能绕过持久低级键盘钩，直接送到
+而工具条是 no-activate 窗口；在焦点/激活切换瞬间，Enter 可能绕过持久低级键盘钩，直接送到
 overlay。overlay 的 `ConfirmedEnterPressed` 现在作为本地兜底，和全局钩子共同调用
 `SelectionRuntime.RequestOceanEyesSave()`。该入口用原子 gate（`_oceanEyesSaveRequested`）保证一次
 Enter 只保存一次，不会重新进入截图流程或覆盖缓存 PNG。自动保存文件使用毫秒时间戳，并以
@@ -158,25 +183,25 @@ Enter 只保存一次，不会重新进入截图流程或覆盖缓存 PNG。自�
 - `WindowsUiAutomationBackend.cs` — 轨道 A 三趟 + `GetElementBoundsAt`（UIA 预填，opt-in）+ 🆕 `GetTextsInRegion`（框内文字 BFS 扫描，opt-in）+ `FindSmallestContainingAncestor`（走祖先找最小容器）
 - `ScreenRegionCapture.cs` — Win32 `BitBlt` → 手写 PNG → base64（复用，不变）
 - `OpenAiCompatibleVisionOcrClient.cs` — 多模态 OCR + `CleanOcrText`（去 `<think>`）+ `RecognizeRawAsync`（诊断用原始 body）+ 🆕 `disableThinking` 参数（按需发 `enable_thinking:false`）
-- `RegionSelectOverlay.axaml(.cs)` — 全屏遮罩 + 8 手柄调整 + 拖拽画框 + `EnableLiveTracking`/`TryLiveTrack`（opt-in 节流 UIA 跟踪）+ `MarkInvisibleToUia`（设 `UIA_WindowVisibilityOverridden=2` prop）
-- `SelectionRuntime.cs` — `GetInitialRegionAt`（UIA 预填）+ `CaptureAndRecognizeRegionAsync`（🆕 UIA tier opt-in → OCR tier 默认，两阶段）
-- `QuickToolsWindow.axaml(.cs)` — "画框 OCR" 按钮 + `RegionOcrRequested` 事件 + `ShowOcrResult` + 记触发坐标
-- `App.axaml.cs` — overlay 构造 + `OnRegionOcrRequested`（按 `UiaPrefillEnabled` 决定是否接 live tracker）/`OnRegionSelected`/`RunRegionOcrAsync` + `WaitForCompositorSettleAsync`（3 帧 + 150ms）
+- `RegionSelectOverlay.axaml(.cs)` — 全屏遮罩 + 8 手柄调整 + 拖拽画框 + `EnableLiveTracking`/`TryLiveTrack`（节流 UIA 跟踪）+ `MarkInvisibleToUia`（设 `UIA_WindowVisibilityOverridden=2` prop）+ `HideForCapture`/`RestoreAfterCapture` + `ConfirmedEnterPressed`
+- `SelectionRuntime.cs` — `GetInitialRegionAt`（UIA 框选辅助）+ `ShowToolbarForOceanEyes` / `EnsureOceanEyesOcrAsync` / `FeedOceanEyesCapture` / `RequestOceanEyesSave` + `CaptureAndRecognizeRegionAsync`（UIA tier opt-in → 模型 OCR 默认，两阶段）
+- `ToolbarWindow.axaml(.cs)` — 承载划词按钮栏与 Ocean Eyes 签名模式（`SetOceanEyesSignatureMode` / `SetDiagnosticStatus`），不再有独立面板窗口
+- `App.axaml.cs` — overlay 构造 + `OnOceanEyesTriggered` / `EnterOceanEyesAt`（按 `UiaAssistEnabled` 接 live tracker）/ `OnRegionSelected` / `RunOceanEyesCaptureAsync` + `WaitForCompositorSettleAsync`（3 次 Background yield + 150ms）
 - `Program.cs` — `--probe-ocr-raw`（原始 body 诊断）+ 🆕 `--probe-uia-region`（UIA 框内扫描诊断）+ `--probe-bounds`/`--probe-save-region`/`--probe-vision`
 - `SelectionSessionManager.SessionCoreAsync` — **删除** phase 2（划词不再 OCR）；`ISelectionSessionView.ShowVisionPending` 已清
 - `vision.json` / `VisionCaptureStore.cs` / `VisionCaptureSettings.cs` — 视觉设置（enabled/providerId/model/ocrPrompt/uiaPrefillEnabled/disableThinking）；源码默认 SiliconFlow + Qwen3.5-4B + 关思考，用户实际值以 `%LOCALAPPDATA%\BYH\vision.json` 为准
-- 设置页"视觉识别"卡片（ToggleSwitch + Provider/模型下拉 + 提示词）
+- 设置页两张卡分工：常规（General）页 Ocean Eyes 卡管热键与 `OceanEyesUiaAssistToggle`（框选时的 UIA 实时跟框）与截图保存路径/自动保存/复制剪贴板；视觉（Vision）页管 OCR Provider/模型/提示词与 `VisionUiaPrefillToggle`（OCR 前先用 UIA 扫框内文字层）
 
 ### 不变量 / 踩坑
-- **配置全在 UI**：设置页"+ 添加 Provider" → SiliconFlow（预设，自动生成 `secret://provider/siliconflow`）→ 填密钥。视觉卡片再选该 Provider 与实际可用的多模态模型。
+- **配置全在 UI**：设置 → **动作（Actions）** 页 "Add Provider / 添加 Provider" → 选预设或自定义（生成 `secret://provider/{id}`）→ 填密钥保存；再到 **视觉（Vision）** 页选该 Provider 与实际可用的多模态模型。
 - **OCR Provider 必须和模型匹配**：不要只看 `/models` 列表；要用 BYH 真实 image_url 请求验证视觉通道。当前用户配置为 SiliconFlow + `nex-agi/Nex-N2-Pro`。
 - **DeepSeek-OCR 已弃**（第十二批）：`deepseek-ai/DeepSeek-OCR` 在桌面截图上严重幻觉（输出完全不相关内容如百度贴吧、菜谱）。Qwen3.5-4B 是随后的源码默认；后续因平台视觉通道时好时坏，用户运行配置又切到 Nex-N2-Pro。
-- **OCR client 不发 thinking 参数**：OCR 专项模型拒绝未知参数（SiliconFlow code 20015）。`OpenAiCompatibleVisionOcrClient.BuildRequestBody` 不发 `thinking`/`enable_thinking`。
+- **`enable_thinking:false` 按模型开关发送**：`OpenAiCompatibleVisionOcrClient.BuildRequestBody` 在 `VisionCaptureSettings.DisableThinking = true`（默认 true）时写 `enable_thinking: false`（SiliconFlow/Qwen 约定，避免多秒 `reasoning_content` 拖慢响应）；`DisableThinking = false` 则不写。纯 OCR 专用模型（DeepSeek-OCR、PaddleOCR-VL 等）会拒绝未知参数报 HTTP 400（SiliconFlow code 20015）——这类模型必须把思考开关关掉（`disableThinking=false`），且不发 `"thinking"` 字段。
 - **PNG chunk 顺序**：`WriteChunk` 按 spec `[length][type][data][CRC]`（曾写反导致全失败）。
-- **overlay 逻辑坐标→物理像素必须乘 RenderScaling**（方向与 chord 定位相反——chord 定位那个值本来就是物理像素，乘了是双重缩放；overlay 是 UI 逻辑坐标转物理，必须乘）。确认时 `_rectLeft * RenderScaling` 等。
+- **坐标缩放方向别反**：`RegionSelectOverlay` 内部选框是逻辑坐标，确认换算成截图区域要乘 `RenderScaling` 得物理像素；而钩子回调/热键回调传进来的光标坐标本来就是物理像素，不能再乘。
 - **overlay 单屏**：先覆盖主屏 WorkingArea；多屏拖拽以后处理。
-- **UIA 自动框查询时机**（踩坑，曾导致"没有预填框"）：`OnRegionOcrRequested` 里调 `GetInitialRegionAt(x,y)` → `ElementFromPoint`，**必须在 QuickTools 面板真正从合成器消失之后**查。Avalonia 的 `Window.Hide()` 只翻 `IsVisible=false`，下一帧才从合成图里拿掉；同 tick 查 UIA 会命中 QuickTools 面板自身（它就在 chord+16 处），返 null → overlay 进 free-draw。修法：`OnRegionOcrRequested` 用一个 zero-interval `DispatcherTimer` 延后一帧再查 UIA + 显示 overlay。
-- **截图捕获竞态**（踩坑，曾导致"OCR 文字全乱"）：`OnRegionSelected` 确认后 overlay `Hide()`，但 `BitBlt` 读的是**当前合成后的屏幕**。遮罩（`#80000000` 半透明黑）+ 亮蓝选择框 + 8 手柄 + 尺寸徽章还没从合成图里消失，OCR 模型拿到的是带遮罩的脏屏 → 乱码。`--probe-vision` 不经过 overlay 所以一直正常，正是为什么机器侧全过但真机乱码。修法：`RunRegionOcrAsync` 先 `await WaitForCompositorSettleAsync()`（两次 `DispatcherPriority.Background` 回调 + 80ms 固定 delay）让遮罩真正从屏幕消失，再 `BitBlt`。**确认后不要先弹"识别中…" QuickTools**：面板落在 chord+16，落在识别区内，会在截图时把自己拍进去——拿到结果再弹。
+- **UIA 自动框查询时机**（踩坑，曾导致"没有预填框"）：`GetInitialRegionAt(x,y)` → `ElementFromPoint` **必须在其它 BYH 浮层从合成器消失之后**查。Avalonia `Hide()` 只翻 `IsVisible=false`，下一帧才从合成图里拿掉；同 tick 查 UIA 会命中 BYH 自己的浮层返 null。现役 `EnterOceanEyesAt` 已用一个 zero-interval `DispatcherTimer` 延后一帧再查 UIA + 显示 overlay（R40 后面板已删，这条延后规则保留用于防其他浮层遮挡）。
+- **截图捕获竞态**（踩坑，曾导致"OCR 文字全乱"）：`BitBlt` 读的是**当前合成后的屏幕**。遮罩 + 手柄 + 尺寸徽章 + 提示文字若还在屏幕上就会混进截图（`--probe-vision` 不经过 overlay，所以机器侧探针正常、真机乱码）。现役修法：先 `HideForCapture()`（Win32 `SetWindowPos` 同步移出屏幕，不用异步生效的 `Hide()`）+ `WaitForCompositorSettleAsync()`（3 次 Background yield + 150ms），截图后 `RestoreAfterCapture()`；且签名工具条是在截图完成后才弹出的，不会把自己拍进选区。
 - **COM apartment 冲突**（踩坑，最深层根因）：`WindowsUiAutomationBackend.EnsureInitialized()` 调 `CoInitializeEx(0, COINIT_MULTITHREADED)`，但 Avalonia UI 线程是 STA（`[STAThread]`），返回 `RPC_E_CHANGED_MODE` → `_automation` 从未创建 → UIA 后端整条路径静默失败。phase-1 能工作是因为它跑在专用 MTA worker 线程（`UiAutomationWorker._thread.SetApartmentState(MTA)`）。修法：`GetElementBoundsAt` 通过专用 MTA worker 线程（`_boundsThread` + `BlockingCollection<Action>`）分发，`EnsureBoundsThread()` lazy 启动，`Dispose()` 时 `CompleteAdding()` 退出。
 - **vtable 槽位错误**（踩坑，曾导致"自动框位置全错"）：`get_CurrentBoundingRectangle` 原用 slot 89（远超 vtable 末尾 → 调垃圾内存返 S_OK 但数据乱）。按头文件数出 slot 42 也返垃圾（off-by-one）。**暴力扫描 slot 38-55** 确认正确槽位是 **43**。教训：不要信手数 vtable，用暴力扫描验证。
 - COM vtable 槽位全部从 `UIAutomationClient.h` 逐个数出（GetRootElement=5/ElementFromPoint=7/GetFocusedElement=8/CreateTreeWalker=14/GetCurrentPatternAs=14/get_CurrentProcessId=20/**get_CurrentBoundingRectangle=43**（非 89/42——经暴力扫描确认）/GetSelection=5/get_DocumentRange=7/GetText=12/SetValue+get_CurrentValue=4）。

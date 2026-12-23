@@ -3,7 +3,8 @@
 > 来源：用户 2026-07-17 提出的功能清单 + 第 1-14 批增量；2026-07-19 加入 R44-R53（小旺 inspired Ocean Eyes 扩展）；2026-07-20 加入 R54 剪贴板历史（独立于 Ocean Eyes 系列，常驻型功能）。
 > 现役入口见仓库根目录 `README.md` + `AGENTS.md`（v0.1.0 之后）。
 > 模块文档见 `docs/architecture/00-architecture-overview.md`。
-> **下一项需求（2026-08-02）：REQ-036 统一多模态模型与直接视觉动作。** 当前已拆为 TASK-053–055，状态为 dispatched，尚未实现。目标是复用同一多模态 Provider/Model/Secret，首先提供 Ocean Eyes 截图直译；普通划词仍走纯文本，纯 OCR 和两段式回退保留。仓库内权威计划见 `docs/architecture/10-multimodal-actions.md`。
+> **本文定位（2026-12-23 标注）**：以下是 R1–R54 的历史路线图与第 1–120+ 批演进日志，**不是现役计划表**；批内写的「待办/下一批」都是当时语境，多数早已落地。当前未完成事项以 `README.md#已知限制与下一步` 和 `AGENTS.md` 为准。
+> **REQ-036 统一多模态模型与直接视觉动作**：`main` 代码未实现，但原型已在本地未推送分支 `feat/REQ-036-screenshot-direct-translate`（3 个独有提交，尚未同步当前 main）。权威计划与分支现状见 `docs/architecture/10-multimodal-actions.md`。
 > **更新 2026-08-01（REQ-028/REQ-029 合并 main）：** REQ-028 大截图闪退防护与监控、开机自启已合入主线；REQ-029 完成 Warp 进程策略（`Ctrl+Shift+C`）与显式 ownerless 剪贴板兼容兜底，且保留其他应用的严格 owner 校验。证据：全量测试 736/736、Release build 0 warning/0 error、NativeAOT QA 发布成功；Warp 真机回归已确认，日志在 20:34–21:08 多次记录 `source=SimulatedCopyCtrlShiftC`、`ownerless=True`，成功捕获 5–1636 字符。2026-08-02 已将当前 `main` 的 NativeAOT 产物同步到正式目录并重启，正式产物策略探针确认 Warp 使用 `CtrlShiftCOnly`（120ms）。
 > **补充 2026-08-06（Warp 运行前置条件）：** Warp 的 `terminal.copy_on_select` 默认值为 `true`；要区分“被动划词”和“主动 Ctrl+C”，必须在 Warp 中关闭它（`copy_on_select = false`）。用户已手动关闭。该设置属于源端行为，不能用 BYH 的恢复重试或历史抑制配额替代；若回归，先检查 Warp 配置。
 > **更新 2026-08-07（REQ-040 / TASK-059）：** 修复 Ocean Eyes 画框确认后按 Enter 偶发不保存截图。根因是确认后的 `RegionSelectOverlay` 仍持有焦点，焦点切换时 Enter 可能绕过低级键盘钩；旧 overlay 处理又会重新进入确认/截图路径。现由 overlay 的 `ConfirmedEnterPressed` 兜底转发到 `SelectionRuntime.RequestOceanEyesSave()`，并用原子 gate 防止全局钩子与本地 KeyDown 双重保存；自动保存文件改为毫秒时间戳 + `CreateNew` 序号后缀，避免同秒覆盖。Debug 构建 0 警告/0 错误；NativeAOT 发布后用户连续测试全部成功，日志确认多次 `Saved screenshot` 与 `placed=True`。全量测试中仅另一个 Agent 的功耗监控迁移测试仍有既有基线差异（762/763，与本修复无关）。

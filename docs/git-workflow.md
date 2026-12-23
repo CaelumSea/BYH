@@ -69,10 +69,10 @@ cd /<worktree-parent>/REQ-010-qr-recognize
 
 # 3. 预热构建（首次必做：让 bin/obj 就位）
 dotnet build -c Debug
-# 或要本地运行（产物在 bin/.../publish/BYH.exe，不进 git）：
-dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64
-# 直接运行本地编译产物：
-./src/SelectionAssistant.App/bin/Release/net10.0-windows/win-x64/publish/BYH.exe
+# 或要本地运行（发布到本 worktree 自己的 artifacts/publish/win-x64-nativeuia，不进 git）：
+dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64-nativeuia
+# 运行本地编译产物（先确认没有其它 BYH 实例占用单实例 Mutex）：
+./artifacts/publish/win-x64-nativeuia/BYH.exe
 ```
 
 ### 4.2 脚本版（推荐）
@@ -166,11 +166,11 @@ git -C /<repo-root> worktree prune
 
 ```bash
 # 1. 本地编译出干净的 release 产物
-dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64
+dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64-nativeuia
 
-# 2. 打 tag + 上传到 Releases（产物从 bin/.../publish/ 取，不碰 git 工作区）
+# 2. 打 tag + 上传到 Releases（产物从 artifacts/publish/win-x64-nativeuia/ 取；发布前确认 BYH.exe 已包含完整随包目录或按当前分发形态打 zip）
 gh release create v0.X.0 \
-  src/SelectionAssistant.App/bin/Release/net10.0-windows/win-x64/publish/BYH.exe \
+  artifacts/publish/win-x64-nativeuia/BYH.exe \
   --title "v0.X.0 — Windows" \
   --notes "Release notes here."
 ```

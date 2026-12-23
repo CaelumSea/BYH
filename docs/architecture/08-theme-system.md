@@ -72,7 +72,7 @@ Ivory Jade 是 BYH 的首个正式主题：瓷器象牙白承担大面积背景�
 | `CardTitle` | 卡片分区标题：与 DisplayTitle 同族衬线（Georgia），SemiBold，尺寸降到 15px，保证全页标题衬线统一 |
 | `MiniIcon` | 概览行 13px 线图标（Stroke 内联给定），配合 26px 圆形 soft-tint 徽章使用（Current setup / Runtime 行） |
 | `Badge` | 小面积暖色徽章：accent-soft + gold 细边 |
-| `FloatingSurface` | Toolbar / QuickTools 的带透明度象牙材料 |
+| `FloatingSurface` | Toolbar 的带透明度象牙材料（`ToolbarWindow.axaml` 使用） |
 | `Primary` | 保存、运行、OCR 等当前区域主要动作 |
 | `Danger` | 退出、删除 Provider 等明确危险动作 |
 | `DangerQuiet` | 列表删除、恢复默认等低权重危险动作 |
@@ -84,7 +84,7 @@ Ivory Jade 是 BYH 的首个正式主题：瓷器象牙白承担大面积背景�
 
 ## 透明窗口和 OCR 特例
 
-- `ByhFloatingSurfaceBrush` / `ByhFloatingBorderBrush` 是 approved palette 的 alpha 派生色；Toolbar 和 QuickTools 仍保持 AcrylicBlur。
+- `ByhFloatingSurfaceBrush` / `ByhFloatingBorderBrush` 是 approved palette 的 alpha 派生色；`ToolbarWindow` 保持 `AcrylicBlur` + `FloatingSurface`。
 - OCR overlay 使用暖棕 `ByhOverlayDimBrush`，不再使用纯黑遮罩。
 - 选区是有意义的操作，使用 focus jade；8 个手柄面积很小，使用 decorative gold。
 - 这些 overlay token 仍属于主题资源，不允许重新写回 View 常量。
@@ -102,7 +102,7 @@ Ivory Jade 是 BYH 的首个正式主题：瓷器象牙白承担大面积背景�
 - 外层真实边框（`ByhMetallicEdgeBrush`，1 DIP）提供金属渐变：左上青铜 → 长边香槟 → 右下深金 → 终点亮金，模拟参考图的金属光泽。
 - 内层背景 `#F9FFFDFC` 近白象牙，与 2-DIP 间隙色接近，形成同心圆角的光学连续性。
 - 设置页珠光阴影：`0 5 18`、暖焦糖低透明度；`ByhHairlineBrush` 用于大窗格和分隔线。
-- Avalonia `TextBox` 不暴露 `BoxShadow`，焦点态用 2px primary 边框；不要重新添加无效 setter。
+- Avalonia `TextBox` 不暴露 `BoxShadow`；默认 `TextBox`（包在 `InnerCard` 里时）focus **不画边框**（`BorderBrush=Transparent`），只用淡背景 tint（`#14FFFDF8`）提示焦点；仅 `TextBox.Bordered`（不在 `InnerCard` 内的对话框/搜索框）focus 时才画 `2px` `ByhPrimaryBrush` 边框（详见 `AGENTS.md` 铁律 7）。不要重新添加无效的 `BoxShadow` setter。
 
 ## 不变量
 
@@ -110,14 +110,14 @@ Ivory Jade 是 BYH 的首个正式主题：瓷器象牙白承担大面积背景�
 2. 运行时状态切 class，不在 C# 中构造品牌 Brush。
 3. 玉色主要表达动作/成功；设置页允许一个品牌玉石徽记作为视觉焦点。金色只用于细框、活动导航和小型花丝，不铺满主画布。
 4. 新窗口先复用现有 class，再考虑新增 token；禁止复制一套局部主题。
-5. 改 QuickTools 高度/内容后必须在 175% DPI 截图，防止底部重叠。
-6. SettingsWindow 使用 R29 四列两行空间骨架：`190,170,*,270` × `*,260`，默认 1320×800、最小 1240×680。产品概览跨两行；导航只占上排；中央设置与右侧人物欢迎卡+摘要位于上排；下排的 `SYSTEM OVERVIEW` 必须横跨导航与中央设置两列，`Window controls` 位于右下。中央设置分区独立滚动。禁止把导航恢复成 `Grid.RowSpan="2"` 的全高独立列。
+5. 改 `ToolbarWindow` / 设置页弹层高度或内容后必须在高 DPI（如 175%）下截图检查底部不重叠。
+6. `SettingsWindow` 根容器为 `ShellGrid`：`ColumnDefinitions="190,170,*,270"`（4 列）、`RowDefinitions="2.15*,1*"`（2 行），默认尺寸 **`1320×840`**、最小尺寸 **`1240×720`**（不是早期 R29 的 `1320×800` / `1240×680`）。左侧导航位于 `MetallicFrame.Compact.Thin` 框内；各设置页内部卡片以 `DashboardPanel` + `InnerCard` 为主（`InnerCard` 是唯一输入框），局部外层仍保留 `MetallicFrame` / `PorcelainCard` / `FlatRail`。右侧当前设置分区独立滚动。
 7. `SummaryProviderText`、`SummaryShortcutText`、`SummaryVisionText` 必须由运行时设置刷新；不允许用虚构 Dashboard 数字填满多窗格。
 8. 右上人物图固定复用 `avares://BYH/Assets/app-icon.png`；新增辅助模块只能呈现真实配置或静态说明。
 9. `ivory-jade-emblem.jpg` 用于圆形徽记时必须放大后居中裁切，不能把源图四周边缘缩进可视区域；左侧三个说明板块保持等高。
-10. Settings 面板导航与界面文案使用简洁英文；说明文字只保留操作语义、当前值、兼容性/安全提示和错误反馈。导航图标统一使用轻量轮廓线，不得混入彩色 emoji 或风格不一致的图标库。
+10. Settings 面板导航与界面文案**走 `Strings` 三向 i18n（`en` / `zh-CN`）**，不在 AXAML 写死单一语言；说明文字只保留操作语义、当前值、兼容性/安全提示和错误反馈。导航图标统一使用轻量轮廓线（`Path`），不得混入彩色 emoji 或风格不一致的图标库。
 
-11. 最左侧产品概念栏（FlatRail）必须保持无圆角的平直分栏，只用约 1.5px 古金色右侧竖线与工作区分隔；设置页结构性窗格（导航栏与主内容区）使用 MetallicFrame 或 MetallicFrame.Compact，FlatRail 和内部 PearlCard/PorcelainCard 表面不使用 MetallicFrame。两者不能混用同一种外框。
+11. 外框分工保持层次：外层结构框用 `MetallicFrame`（或 `.Compact`）/ `DashboardPanel`，输入控件内层用 `InnerCard`（唯一可见输入框）；不要在同一输入框上再叠一层 Fluent 默认边框（具体资源键覆盖见 `AGENTS.md` 铁律 7）。
 
 ## 验证
 
@@ -128,28 +128,8 @@ dotnet publish src\SelectionAssistant.App\SelectionAssistant.App.csproj `
   -c Release -r win-x64 --nologo -o artifacts\publish\win-x64-nativeuia
 ```
 
-视觉证据位于：
+**视觉证据说明**：早期 R27–R54 存在 `artifacts/qa/ivory-jade-*.png` 的本地截图**从未提交进 git，且当前本机该目录已不存在**（2026-12-23 核实），旧清单不再保留以免误导去找死路径。仓库内目前受版本管理的实机截图只有：
 
-- `artifacts/qa/ivory-jade-settings.png`
-- `artifacts/qa/ivory-jade-settings-v3.png`（R27 高保真设置页）
-- `artifacts/qa/ivory-jade-settings-v3-provider.png`
-- `artifacts/qa/ivory-jade-settings-v3-minimum-provider.png`（175% DPI、860×600 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v4-multipane.png`（R28 四列两行多窗格，175% DPI 默认尺寸）
-- `artifacts/qa/ivory-jade-settings-v4-provider.png`（R28 Provider 页面与真实 Current setup）
-- `artifacts/qa/ivory-jade-settings-v4-minimum-provider.png`（175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v5-nativeaot.png`（R29 发布版默认页与 APP icon 人物欢迎卡）
-- `artifacts/qa/ivory-jade-settings-v5-provider.png`（R29 Provider 页面）
-- `artifacts/qa/ivory-jade-settings-v5-minimum.png`（R29 175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v6-nativeaot.png`（R30 宝石裁切、柔和边界、右上人物区与等高左栏）
-- `artifacts/qa/ivory-jade-settings-v6-minimum.png`（R30 175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v7-corrected-nativeaot.png`（R30 follow-up：导航上移、下方共享窗格横跨导航与中央区，NativeAOT 默认尺寸）
-- `artifacts/qa/ivory-jade-settings-v7-corrected-minimum-nativeaot.png`（R30 follow-up：175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v8-english-depth-nativeaot.png`（R30 第二次 follow-up：全英文、线性导航图标与层叠立体边缘，NativeAOT 默认尺寸）
-- `artifacts/qa/ivory-jade-settings-v8-english-depth-minimum-nativeaot.png`（R30 第二次 follow-up：175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v9-annotated-default-nativeaot.png`（R30 第三次 follow-up：按用户标注图精修导航双线、背景层级、上下比例与平直左栏）
-- `artifacts/qa/ivory-jade-settings-v9-annotated-minimum-nativeaot.png`（R30 第三次 follow-up：175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-quick-tools.png`
-- `artifacts/qa/ivory-jade-region-overlay.png`
-- `artifacts/qa/ivory-jade-settings-v10-metallic-default-nativeaot.png`（R54 MetallicFrame 结构框，NativeAOT 默认尺寸）
-- `artifacts/qa/ivory-jade-settings-v10-metallic-minimum-nativeaot.png`（R54 MetallicFrame 结构框，175% DPI、1240×680 logical 最小尺寸）
-- `artifacts/qa/ivory-jade-settings-v10-metallic-corner-detail.png`（R54 主面板左上角金属渐变外缘、象牙缝与浅金内曲线局部）
+- `docs/screenshots/byh-settings-dashboard.png`（设置中心 Dashboard，README 头图）
+
+需要新的视觉验收证据时按当前 UI 重新截图，放到 `docs/screenshots/`（入库长期引用）或 `%TEMP%`（一次性验证，不入文档永久引用）。

@@ -12,12 +12,13 @@
 ## 怎么跑起来
 
 ```bash
-dotnet build SelectionAssistant.slnx -c Release      # 0 警告（CI /warnaserror）
-dotnet test SelectionAssistant.slnx                   # 当前 981 项
-dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64
+dotnet restore SelectionAssistant.slnx
+dotnet build SelectionAssistant.slnx -c Release --no-restore /warnaserror   # CI 原样门禁，0 警告
+dotnet test SelectionAssistant.slnx -c Release --no-build                    # 当前 981 项（Core 801 / Providers 51 / Windows 129）
+dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Release -r win-x64 -o artifacts/publish/win-x64-nativeuia
 ```
 
-发布产物同步到 `artifacts/publish/win-x64-nativeuia/BYH.exe`（仓库约定基线）。需 .NET 10 SDK + VS Build Tools 2022 C++ 工作负载（NativeAOT）。
+`artifacts/publish/win-x64-nativeuia/BYH.exe` 是仓库约定基线，也是 `BYH.cmd` 和桌面快捷方式实际启动的 exe；`dotnet publish` 不带 `-o` 只写 `bin/.../publish/`，改了代码却跑快捷方式会跑到旧产物。需 .NET 10 SDK + VS Build Tools 2022 C++ 工作负载（NativeAOT）。csproj 已钉 `<RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>`：ILCompiler <10.0.14 命中 CVE-2026-111497（NU1903），在 `/warnaserror` 下直接报错。
 
 ## 技术栈与目录
 
@@ -25,7 +26,7 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Relea
 
 `src/`：`App`（组合根）/ `Core`（领域、i18n）/ `Infrastructure`（配置、日志）/ `Platform.Abstractions` / `Platform.Windows`（Win32）/ `Providers`（OpenAI 兼容）/ `UI`（Avalonia、Ivory Jade 主题）。
 `tests/`：`Core.Tests` / `Providers.Tests` / `Windows.IntegrationTests`。
-`docs/architecture/`：模块级架构文档（改某模块前先看对应的）。`docs/BACKLOG-roadmap.md`：R1–R54 路线图待办（含 120 批次演进历史）。`docs/AUDIT-findings.md`：P0–P3 审查清单与修复进度。
+`docs/architecture/`：模块级架构文档（改某模块前先看对应的，索引在 `00-architecture-overview.md`）。`docs/BACKLOG-roadmap.md`：R1–R54 历史路线图与批次日志（不是现役计划表）。`docs/AUDIT-findings.md`：P0–P3 审查清单与修复进度。`requirements/`、`tasks/`、`index.yaml` 是本机 reqbase 状态（已 gitignore，不入库，新克隆看不到）。
 
 ## 不看到就会犯错的铁律
 
@@ -47,25 +48,21 @@ dotnet publish src/SelectionAssistant.App/SelectionAssistant.App.csproj -c Relea
 
 ## 当前状态与下一步
 
-**v0.1.0 已发布**（2026-07，git tag `v0.1.0`）。本地 `main` 截至 2026-08-09 已完成 REQ-028–REQ-044，新增 TTS「朗读」与 PowerMonitoring「功耗监控」两大功能：大尺寸截图防崩溃、Warp 选区捕获兼容、开机自启、剪贴板超长检索 / 长按多选 / tag 过滤 / Delete 键修复、Custom Provider 草稿、Ocean Eyes Enter 保存、Speak 设置选项卡与密钥状态、工具栏说话与系统功耗轮询。PowerMonitoring 上线后，设置中心手机式状态卡的后 4 页（CPU/GPU/System/Energy）改为实时功率与温度数据（同源、null 字段整行隐藏），托盘 hover tooltip 改为两行（上=功率、下=温度），Overview 第一页不动。该批验证基线 **953/953**（Core 783 / Providers 51 / Windows 119）。
+- **版本与发布态**：最新公开 GitHub tag / Release 是 **`v0.2.0`**（2026-08-08，commit `b0d8a17`，只附裸 `BYH.exe`，早于 LHM 随包）；现役日常使用的是本地 `main` 发布到 `artifacts/publish/win-x64-nativeuia` 的 NativeAOT 构建（csproj `<Version>` 暂仍为 `0.1.0`）。内测分发走 `dist/` 下重打的 zip（含 `tools\LibreHardwareMonitor` 完整目录），最新包哈希记在 `CHANGELOG.md`。
+- **设置页真实结构（8 个导航页，`SettingsPage` 枚举）**：`Dashboard`（仪表盘）/ `General`（常规：语言、显示名、三组快捷键与鼠标和弦、Ocean Eyes 触发与截图保存/自动保存/剪贴板/UIA 框选辅助）/ `Functions`（动作：**LLM Provider CRUD + 密钥 + 模型拉取** + 提示词模板；`Translation` 独立导航页已不存在，`SelectProviderForEditing` 切到 `Functions`）/ `Vision`（视觉：OCR Provider/模型选择、Prompt、策略、思考开关、UIA 预填）/ `Tts`（朗读/Speak）/ `PowerMonitor`（功耗）/ `Launcher`（启动器）/ `ClipboardHistory`（剪贴板）。默认尺寸 `1320×840`（最小 `1240×720`）。
+- **窗口与焦点**：`QuickToolsWindow` 已于 R40 退役删除——`Ctrl+Alt+Q`（及可选左右键 chord）直接进入全屏 `RegionSelectOverlay`，确认后截图送进 `ToolbarWindow`（NOACTIVATE），OCR 文本异步喂入。`ResultWindow` 是 `Topmost=true` + `Activate()`（焦点放 `CopySourceButton` 而非源文本框），`Deactivated` 在 400ms grace 之后且非 `IsBusy` 时自动隐藏。剪贴板与启动器窗口 `Deactivated` 立即 `Hide()`（剪贴板失焦还会退出多选并释放行模型/位图缓存）。
+- **剪贴板机制要点**：图片上限 `maxImageEntries` 支持 `0 = 不限`（默认 50，置顶豁免；图片**永不归档**，超上限或手动删除即连 `.png/.dib` 删除并写日志；文本仅在被系统 LRU 淘汰时归档，手动 Delete/清除更老不归档；**归档文本只在输入搜索词时出现**，空搜索列表只显示未归档条目）。图片复制统一 `GalleryImageClipboard.CopyPng` → `SetImageDibAndPng`（CF_DIB+CF_PNG，PNG 解码用 SkiaSharp）。多选：`Ctrl+单击` 或长按进入，右键批量菜单（加标签/移除标签/移动到分组/删除），工具条与多选下 `Ctrl+T/M/R` 同样走批量；自定义分组支持图片，内置分类 `SetGroupOverride` 仅文字；批量实现集中在 `Core/Clipboard/ClipboardEntryBatch.cs` + `ClipboardTagStore.AssignMany/UnassignMany`，一批一锁一次落盘。多选 `Esc` 严格分层（先关确认框/输入框等 `Popup` → 退多选 → 收展开行 → 隐藏窗口）；菜单/弹窗统一走 `CreateContextMenu()`/`OpenPopup()`，关闭后焦点回落到 0×0 锚点 `KeyFocusSink`（防止焦点卡在已脱离视觉树的菜单里导致 Esc/快捷键失灵）。相册交互（单击选中/双击大图/`Delete` 再按一次确认批量删）见 README。
+- **功耗监控**：HTTP 轮询本地 LHM Web Server（`http://localhost:8085/data.json`，默认关闭），托盘两行 tooltip、设置页手机卡后 4 页实时功率温度、5°C 回滞 mp3 告警；启动 LHM 走 `StartLhm`（设置页与托盘菜单共用，随包完整目录见铁律 9），详见 `docs/architecture/11-power-monitoring.md`。
 
-**2026-08-10 剪贴板交互改进**：托盘点击恢复最小化/置顶已打开的设置窗口（`ShowAndActivate` 闪烁 Topmost）；合并「翻译」+「视觉」导航为单一「模型」页（Provider 增删改 + 视觉/OCR 子卡片，OCR 控件 x:Name 不变、数据模型零改动）；剪贴板行新增三个快捷键 —— `Ctrl+T` 添加标签、`Ctrl+M` 移动到（分类+自定义标签扁平列表）、`Ctrl+R` 移除标签，并修复 `ApplyFilterResults` 在 tag/group/pin/favorite 等非搜索刷新时把选中条目重置回顶部的问题（改按 Id 找回保持选中，真搜索仍跳到首个匹配）。剪贴板行右键菜单的 Move to / Remove tag 构建逻辑提取为 `PopulateMoveToItems` / `PopulateRemoveTagItems`（叶子构建）+ `BuildMoveToMenu` / `BuildRemoveTagMenu`（带 header 包装）+ `FindRowContainer`（可视树查找，键盘路径无 PointerPressed source），右键菜单行为不变。
+**未完成 / 分支中的需求（不要把 reqbase 状态或分支状态误写成「未写代码」）**：
 
-**2026-08-15 修复与性能**：**Zed（GPUI）划词捕获**——Zed 发布复制不带 owner HWND（7 个剪贴板事务），默认 owner 校验在读文本前拒绝；新增 opt-in `AllowOwnerlessClipboardResult` 策略开关 + `zed` 规则（`HistorySuppressionCount=8`，复制键链保持默认），真机已验证划词弹工具栏。**剪贴板图片行修复**——图片条目 tag/徽章不再显示两排重复（通用 meta 行按 `!IsImage` 门控）。**功耗「启动 LHM」按钮**——功耗卡片新增按钮 + `LhmExePath` 路径字段，LHM 离线时复用 LauncherRunner 的 runas→UAC 回退按管理员拉起，仅在真正可达时置灰。**空闲工作集裁剪**——3 分钟 DispatcherTimer，仅在回托盘（无弹窗可见）时调 psapi `EmptyWorkingSet`，纯提示性。最新验证基线 **956/956**（Core 783 / Providers 51 / Windows 122）。
-
-**2026-10-30 剪贴板图片修复与可观测性**：`ClipboardHistorySettingsStore` 漏存 `captureImagesEnabled` / `maxImageEntries`（设置页改完重启回默认 50，且保存时会把超限图片当场删掉）→ 补上读写；图片上限支持 **0 = 不限**（`Normalize`/`Validate` 放行 0，淘汰规则抽成 `ClipboardHistoryStore.EvictImagesToMax` 纯函数，置顶豁免、文本不受影响）；图片采集 / 张数淘汰 / 总量淘汰 / 各类删除全部写日志（此前零日志，事后无法追溯）；`DibToPngConverter` 补 **BI_BITFIELDS**（32bpp 掩码 + 16bpp 5-6-5，掩码可尾随 40 字节头或内嵌 V2/V3/V4/V5 头；全零 alpha 按不透明），此前这类图静默跳过、根本不进历史。验证基线 **972/972**（Core 792 / Providers 51 / Windows 129），NativeAOT 发布 0 警告，真机日志确认 `maxImages=unlimited` 与 `Image captured: … source=…`。
-
-**2026-10-30/31 相册交互与图片复制**：截图相册点击语义改为单击选中 / 双击看大图，`Delete` 弹确认框后**再按一次 Delete** 才删（按住不连删），选中 ≥2 张走批量删除（`Ctrl/Shift/Ctrl+A/Esc`、左下角「已选 N 张」浮条、单张失败不影响其余），选中态加粗金边 + ✓ 角标。图片复制改走 `GalleryImageClipboard.CopyPng` → `SetImageDibAndPng`（CF_DIB + CF_PNG 一次原子写入，并校验返回值），`PngToDibConverter` 的 PNG 解码换成 SkiaSharp——Avalonia 12.1 的 `Bitmap.CopyPixels` 对普通截图抛 `stride` 越界、异常被吞成 null，此前所有图片复制实际只剩 CF_PNG（Word/画图/资源管理器粘不出来）。验证基线 **972/972**（792 / 51 / 129）。
-
-**2026-10-31 LHM 随包与托盘入口**：修「启动 LHM 没反应」——发布目录只拷了 45 个文件里的 16 个，漏掉 `LibreHardwareMonitor.exe.config`，LHM 建窗即崩（见铁律 9）；现由 csproj 整目录随包拷贝。托盘右键新增「启动 LHM 温度监控」，与设置页按钮同一条 `StartLhm` 链路（路径取 `LhmExePath`、空则随包默认），LHM 在线置灰、结果写托盘 tooltip；菜单构建抽成 `BuildTrayMenu()` 便于脱离托盘外壳检查。分享包重打为 47 条目。功耗监控机制（轮询/积分/告警/启动入口/失败模式）见 `docs/architecture/11-power-monitoring.md`。
-
-**2026-12-23 剪贴板多选批量标签与分组**：此前多选模式把右键直接吞掉、工具条只有全选/删除/取消，且 Ctrl+T/M/R 只作用单条光标行。现多选右键弹批量菜单（添加标签… / 移除标签 › / 移动到… › / 删除 N 项），底部工具条加「加标签」「移动到…」按钮，多选下 Ctrl+T/M/R 也走批量；新增 `Ctrl+单击` 进入/增减多选（免长按）。自定义分组 tab 批量分配支持图片（过滤层本就不排除图片），内置 `SetGroupOverride` 仍仅文字、自动跳过图片。批量语义抽成纯函数 `Core/Clipboard/ClipboardEntryBatch.cs` + `ClipboardTagStore.AssignMany/UnassignMany`，`ClipboardHistoryService` 一批一锁一次落盘 + 写日志；App 刷新传 `preserveMultiSelect: true` 保留多选（`ApplyFilterResults` 把筛出视图的 id 从选区剔除，避免误操作不可见项）。
-
-**下一项产品需求**：`REQ-036` “统一多模态模型与直接觉动作”，当前仅已派发、**尚未实现**。从 `TASK-053` 开始：先建立能力感知的多模态请求层，再接 Ocean Eyes 截图直译，最后对比直达与两段式链路。普通划词仍走纯文本，纯 OCR 与两段式回退必须保留。详见 [`docs/architecture/10-multimodal-actions.md`](docs/architecture/10-multimodal-actions.md)。`REQ-027` 的主题切换三个任务（TASK-030–032）仍在待办，不要误标已完成。
+- **`REQ-036` 统一多模态与截图直译**：计划文档已合入 `main`（`6f935b8`），**`main` 代码尚未实现**。实现原型在**本地未推送分支 `feat/REQ-036-screenshot-direct-translate`**（分叉自 `6f935b8`，含 3 个 main 无等价补丁的独有提交：`97d4347` 截图直译、`0f5b755` 切 provider 刷新模型列表、`641b438` 图像请求改非流式绕 mmx/M3 500；落后当前 main 60+ 提交）。用户决定：先不推不删，以后做时先把分支同步到最新 `main` 再继续。本地 reqbase 里 `REQ-036` / `TASK-053–055` 仍标 `dispatched`/`pending`（分支代码未走状态机回写）。权威计划与分支状态见 [`docs/architecture/10-multimodal-actions.md`](docs/architecture/10-multimodal-actions.md)。
+- **`REQ-027` 皮肤运行时切换**：TASK-030–032 仍 `pending`（`UI/Themes/` 只有 `IvoryJade.axaml`，无多皮肤目录或 `appearance.json`），不要误标完成。`docs/architecture/04-theme-system.md` 只是设计提案，现役配色看 `08-theme-system.md`。
+- **reqbase 状态漂移**：`index.yaml` / `requirements/*.yaml` / `tasks/*.yaml` 是 reqbase 状态机领地（最后批量更新在 2026-08-07），不少后来直接在 `main` 上完成的工作没回写——例如 `REQ-039`（微信 `Weixin`/`WeChatAppEx` 走 `CtrlCOnly`）代码已在 `WindowsDefaultCapturePolicies.cs` 生效，reqbase 仍标 `dispatched`/`in_progress`。看「代码有没有」以 `src/` 为准，改 YAML 状态须走 reqbase 流程而不是手改文件。
 
 DEFER 队列（详见 CHANGELOG）：
 
-- **M1/M2**：god-class 拆分（`ClipboardHistoryWindow.axaml.cs` ~4000 行 / `App.axaml.cs` ~2770 行）
+- **M1/M2**：god-class 拆分（`ClipboardHistoryWindow.axaml.cs` ~4400 行 / `App.axaml.cs` ~2900 行）
 - **L3**：`AutomationProperties.Name` 无障碍全层补齐（需屏幕阅读器验证）
 - **M4**：剩余 53 处 `[DllImport]` → `[LibraryImport]`（高风险核心路径；App/UI 因 unsafe 未开保持 DllImport）
-- **macOS**：已取消移植计划。BYH 是 Windows 专属工具，Mac 同类需求由独立项目专项开发。
+- **macOS**：已取消移植计划（CI 的 macOS job 只做 Core/Providers 平台无关冒烟，不代表 macOS 客户端）。BYH 是 Windows 专属工具。
